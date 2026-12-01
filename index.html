@@ -2157,8 +2157,10 @@ document.addEventListener('keydown',e=>{
 
 /* ---------- results ---------- */
 /* ---------- 응답 tab: answers from other devices live in the linked Google Sheet; read them with a read-only Google login ---------- */
-let gsTok=null,gsTokExp=0,gsRows=null;
-async function loadSheetRows(){
+let gsTok=null,gsTokExp=0,gsRows=null,gsBusy=false;
+// quiet: background refresh, never opens a Google sign-in window
+async function loadSheetRows(quiet){
+  if(gsBusy||(quiet&&!(gsTok&&Date.now()<gsTokExp)))return;gsBusy=true;
   const say=m=>{const el=$('#gsMsg');if(el)el.textContent=m};
   const sid=((form.sheetUrl||'').match(/\/spreadsheets\/d\/([\w-]+)/)||[])[1];if(!sid)return;
   const cid=savedCid()||form.gcid,fid=form.id;
@@ -2179,9 +2181,12 @@ async function loadSheetRows(){
     const [vals,cm]=await Promise.all([J(base+'/values/'+rng),J(base+'?ranges='+rng+'&fields=sheets(data(columnMetadata(hiddenByUser)))').catch(()=>({}))]);
     const meta=((((cm.sheets||[])[0]||{}).data||[])[0]||{}).columnMetadata||[];
     gsRows={fid,v:vals.values||[],hid:meta.map(x=>!!(x&&x.hiddenByUser))};
-    if(view=='results'&&form.id==fid)renderResults();
-  }catch(e){say('불러오기 실패: '+e.message)}
+    gsRows.at=Date.now();if(view=='results'&&form.id==fid)renderResults();
+  }catch(e){say((quiet?'':'불러오기 실패: ')+(quiet?'':e.message))}
+  finally{gsBusy=false}
 }
+// while the 응답 tab is open, new sheet rows show up on their own
+setInterval(()=>{if(view=='results'&&form.sheetUrl)loadSheetRows(true)},30000);
 function sheetResultsHTML(){
   if(!form.sheetUrl)return '';
   const g=gsRows&&gsRows.fid==form.id?gsRows:null;
@@ -2191,9 +2196,9 @@ function sheetResultsHTML(){
     tbl=rows.length?`<div style="overflow:auto;margin-top:10px"><table><tr>${cols.map(i=>`<th>${esc(v[0][i])}</th>`).join('')}</tr>${rows.slice().reverse().map(r=>`<tr>${cols.map(i=>`<td>${esc(r[i]??'')}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p style="color:var(--muted)">시트에 아직 응답이 없습니다.</p>';
   }
   const n=g?g.v.slice(1).filter(r=>r.some(x=>String(x).trim())).length:null;
-  return `<div class="gsres"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">구글 시트 응답${n!=null?' '+n+'건':''}</b>
-    <button class="btn sm" id="gsLoad">${g?'↻ 새로고침':'시트 응답 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
-    <p style="color:var(--muted);font-size:13px;margin:6px 0 0">휴대폰·다른 컴퓨터에서 접수된 응답입니다 (최신순, 시트에서 숨긴 열 제외). 시트를 고치면 여기도 새로고침 시 반영됩니다.</p>${tbl}</div>`;
+  return `<div class="gsres"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">응답 이력${n!=null?' '+n+'건':''}</b>
+    <button class="btn ghost sm" id="gsLoad">${g?'↻ 새로고침':'구글 로그인해서 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
+    <p style="color:var(--muted);font-size:13px;margin:6px 0 0">연동된 구글 시트의 응답입니다 (휴대폰·PC 모든 접수, 최신순, 시트에서 숨긴 열 제외). 이 화면을 열어 두면 30초마다 자동으로 갱신됩니다.</p>${tbl}</div>`;
 }
 function renderResults(){
   const rs=getRes(),qs=form.qs.filter(q=>!NOQ.includes(q.type)||q.blocks.some(b=>b.kind=='check'));
@@ -2208,7 +2213,9 @@ function renderResults(){
   <button class="btn sm" id="xlsx">엑셀(.xlsx) 내보내기</button> <button class="btn ghost sm" id="csv">CSV</button> <button class="btn ghost sm" id="gs">구글 시트 실시간 연동</button> <button class="btn ghost sm" id="clr">응답 삭제</button>
   <div style="overflow:auto;margin-top:16px"><table><tr><th>시간</th>${hasU?'<th>이메일</th><th>이름</th>':''}${qs.map(q=>`<th>${esc(q.title)}</th>`).join('')}<th class="rdel"></th></tr>
   ${rs.map((r,ri)=>`<tr><td>${new Date(r.at).toLocaleString()}</td>${hasU?`<td>${esc(r.user&&r.user.email||'')}</td><td>${esc(r.user&&r.user.name||'')}</td>`:''}${qs.map(q=>`<td>${cell(r,q)}</td>`).join('')}<td class="rdel"><button class="ico" data-rdel="${ri}" title="이 응답 삭제">✕</button></td></tr>`).join('')||'<tr><td colspan="99">아직 응답이 없습니다</td></tr>'}</table></div>`;
-  {const b=$('#gsLoad');if(b)b.onclick=loadSheetRows;if(form.sheetUrl&&gsTok&&Date.now()<gsTokExp&&!(gsRows&&gsRows.fid==form.id))loadSheetRows()}
+  {const b=$('#gsLoad');if(b)b.onclick=()=>loadSheetRows();
+    // opening the tab is a click, so the Google sign-in window (first time per hour) is allowed to open
+    if(form.sheetUrl&&!(gsRows&&gsRows.fid==form.id&&Date.now()-gsRows.at<30000))loadSheetRows()}
   // ✕ on a row deletes that one response (this browser's copy only; rows already in Google Sheets stay there)
   document.querySelectorAll('[data-rdel]').forEach(b=>b.onclick=()=>{
     const i=+b.dataset.rdel,r=getRes()[i];if(!r)return;
