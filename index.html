@@ -513,7 +513,7 @@ body.athome header #who{margin-left:auto}
 const APP_GCID='355286319137-2cipbd76d4dd9159429q5cd7jbvkm8cd.apps.googleusercontent.com';
 // legacy types (choice/email/number/date) stay renderable for old forms but can no longer be added
 const TYPES={welcome:'시작 화면',text:'본문',short:'짧은 글',long:'긴 글',mc:'객관식',scale:'점수',email:'이메일',number:'숫자',date:'날짜',statement:'안내문',check:'체크박스',button:'버튼',answer:'주관식',end:'끝 화면'};
-const TXTYPES=['welcome','end'];
+const TXTYPES=['welcome','end','statement'];   // pages that can hold free text/image boxes
 const SHEET_ICON='<svg width="18" height="16" viewBox="60 190 1110 820" aria-hidden="true"><defs><linearGradient id="sheetG" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#78c7fb"/><stop offset="1" stop-color="#78c7fb" stop-opacity="0"/></linearGradient></defs><rect x="75" y="290" width="200" height="620" rx="110" fill="#009b52"/><rect x="172" y="208" width="978" height="782" rx="120" fill="#10bc5f"/><rect x="172" y="288" width="640" height="622" fill="url(#sheetG)"/><rect x="869" y="440" width="73" height="465" rx="36" fill="#fff"/><rect x="478" y="716" width="587" height="73" rx="36" fill="#fff"/></svg>';
 const ADDABLE=['welcome','text','mc','answer','scale','check','button','end']
 const IMGRE=/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;;
@@ -755,6 +755,11 @@ function pageClone(src){
   if(q.mo){['b','t','i','nl','bz','tz'].forEach(k=>q.mo[k]=rk(q.mo[k]));if(q.mo.src){q.mo.src.b=rk(q.mo.src.b);q.mo.src.t=rk(q.mo.src.t)}}
   q.jumps=Object.fromEntries(Object.entries(rk(q.jumps)||{}).filter(([,v])=>form.qs.some(x=>x.id==v)));
   q.fx=null;q.fy=null;
+  // a second 시작 화면 becomes an 안내문 page: keep its start button as a button line (with its phone size/position)
+  if(q.type=='welcome'&&form.qs.some(x=>x.type=='welcome')){
+    q.type='statement';const nb={id:uid(),kind:'button',low:true,text:q.btn||'시작하기',html:''};q.blocks=[...(q.blocks||[]),nb];
+    const mv=o=>{if(o&&o.go){o[nb.id]=o.go;delete o.go}};mv(q.bz);if(q.mo)mv(q.mo.bz);
+  }
   return q;
 }
 function toast(m){let t=$('#fftoast');if(!t){t=document.createElement('div');t.id='fftoast';document.body.append(t)}t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1800)}
