@@ -1283,6 +1283,64 @@ document.addEventListener('change',e=>{
 document.addEventListener('drop',e=>{if(e.target.closest&&e.target.closest('[data-rt],[data-ot]')){const t=e.dataTransfer&&e.dataTransfer.getData('text/plain');if(t){e.preventDefault();document.execCommand('insertText',false,t)}}});
 document.addEventListener('paste',e=>{if(e.target.dataset&&(e.target.dataset.rt||e.target.dataset.ot!=null)){e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))}});
 
+/* ---------- image copy / paste: right-click an image on the canvas -> 이미지 복사; right-click the canvas or Ctrl+V -> 붙여넣기 ---------- */
+let imgClip=null;   // {src, w, h}: w/h only when copied from an image box (keeps its size)
+function imgPaste(src,w,h){
+  const q=form.qs[sel];if(!q||!src)return;
+  if(formLocked(form)){alert('보호된 폼에는 붙여넣을 수 없습니다. 먼저 보호를 해제하세요.');return}
+  mobOut();
+  const done=()=>{save();renderBuild();toast('이미지를 붙여넣었습니다')};
+  if(TXTYPES.includes(q.type)){   // 시작/끝/안내문: a free image box
+    const add=(ww,hh)=>{q.images.push({id:uid(),x:30,y:25+(q.images.length%4)*8,w:ww,h:hh,src,orig:'',tol:48});done()};
+    if(w&&h)add(w,h);else{const im=new Image();im.onload=()=>add(30,Math.max(3,Math.min(90,30*im.height/im.width)));im.onerror=()=>alert('이미지를 읽을 수 없습니다');im.src=src}
+  }else{   // other pages: an image line under the page's top lines
+    const i=q.blocks.reduce((a,b,j)=>b.low?a:j+1,0);q.blocks.splice(i,0,{id:uid(),kind:'img',low:false,src});done();
+  }
+}
+async function imgCopy(src,w,h){
+  imgClip={src,w,h};toast('이미지를 복사했습니다. 붙여넣을 페이지에서 우클릭 또는 Ctrl+V');
+  try{   // also to the system clipboard (PNG), so Ctrl+V and other apps get it too
+    const im=new Image();im.src=src;await im.decode();const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);
+    const b=await new Promise(r=>c.toBlob(r,'image/png'));await navigator.clipboard.write([new ClipboardItem({'image/png':b})]);
+  }catch{}
+}
+const stageImg=t=>t.closest&&t.closest('#stage .ibox,#stage .qimg,#stage img[data-oimg],#stage .cimg,#stage .oimgv');
+document.addEventListener('contextmenu',e=>{
+  const old=$('#imenu');if(old)old.remove();
+  if(view!='build'||!e.target.closest||!e.target.closest('#stage'))return;
+  e.preventDefault();
+  const el=stageImg(e.target),mm=document.createElement('div');mm.id='imenu';mm.className='qmenu';
+  if(el){
+    const img=el.tagName=='IMG'?el:el.querySelector('img'),bx=el.closest('.ibox'),b=bx&&form.qs[sel].images.find(x=>x.id==bx.dataset.iid);
+    mm._copy={src:img&&img.getAttribute('src'),w:b&&b.w,h:b&&b.h};
+    mm.innerHTML='<button data-im="copy">이미지 복사</button>';
+  }
+  mm.innerHTML+=`<button data-im="paste" ${imgClip?'':'disabled'}>이미지 붙여넣기</button>`;
+  mm.style.left=Math.min(e.clientX,innerWidth-200)+'px';mm.style.top=Math.min(e.clientY,innerHeight-90)+'px';
+  document.body.append(mm);
+});
+document.addEventListener('click',e=>{
+  const m=$('#imenu');if(!m)return;
+  const b=e.target.closest&&e.target.closest('#imenu [data-im]');m.remove();if(!b)return;
+  e.stopPropagation();
+  if(b.dataset.im=='copy'&&m._copy&&m._copy.src)imgCopy(m._copy.src,m._copy.w,m._copy.h);
+  else if(b.dataset.im=='paste'&&imgClip)imgPaste(imgClip.src,imgClip.w,imgClip.h);
+},true);
+addEventListener('keydown',e=>{if(e.key=='Escape'){const m=$('#imenu');if(m)m.remove()}});
+// Ctrl+V in the editor: an image on the clipboard (screenshot, copied picture, or one copied above) becomes an image on this page.
+// Inside a text line only when the clipboard holds an image and no text.
+document.addEventListener('paste',e=>{
+  if(view!='build'||!$('#run').classList.contains('hide')||!e.clipboardData)return;
+  const t=e.target,inText=t.closest&&t.closest('[data-rt],[data-ot],input,textarea,select');
+  const file=[...e.clipboardData.items].find(i=>i.kind=='file'&&i.type.startsWith('image/'));
+  const txt=e.clipboardData.getData('text/plain');
+  if(inText&&(txt||!file))return;
+  if(!file&&!imgClip)return;
+  e.preventDefault();e.stopPropagation();
+  if(file)readImg(file.getAsFile(),d=>imgPaste(d,imgClip&&imgClip.src===d?imgClip.w:0,imgClip&&imgClip.src===d?imgClip.h:0),1200,true);
+  else imgPaste(imgClip.src,imgClip.w,imgClip.h);
+},true);
+
 /* ---------- content blocks: drag to reorder, score labels ---------- */
 let insAt=0,dragId=null,optTarget=null;
 document.addEventListener('mousedown',e=>{if(mobEdit)return;const g=e.target.closest&&e.target.closest('.grip');if(g)g.closest('.blk').draggable=true});
