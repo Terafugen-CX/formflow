@@ -2173,6 +2173,7 @@ document.addEventListener('keydown',e=>{
 /* ---------- 응답 tab with a linked Google Sheet: the sheet IS the response history (all devices).
    Read/delete through the Sheets API with the creator's own Google login (one sign-in window per hour). ---------- */
 let gsTok=null,gsTokExp=0,gsRows=null,gsBusy=false;
+try{const t=JSON.parse(sessionStorage.ff_gstok||'null');if(t&&t.exp>Date.now()){gsTok=t.tok;gsTokExp=t.exp}}catch{}   // survives a page reload in this tab
 async function gsAuth(quiet){
   if(gsTok&&Date.now()<gsTokExp)return gsTok;
   if(quiet)return null;
@@ -2180,7 +2181,7 @@ async function gsAuth(quiet){
   gsTok=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:savedCid()||form.gcid,scope:'https://www.googleapis.com/auth/spreadsheets',
     callback:r=>r.access_token?ok(r.access_token):no(new Error(r.error_description||r.error||'로그인 실패')),
     error_callback:e=>no(new Error(e&&e.type=='popup_closed'?'로그인 창이 닫혔습니다':'로그인 실패 (팝업 차단을 확인하세요)'))}).requestAccessToken());
-  gsTokExp=Date.now()+50*60e3;return gsTok;
+  gsTokExp=Date.now()+50*60e3;try{sessionStorage.ff_gstok=JSON.stringify({tok:gsTok,exp:gsTokExp})}catch{}return gsTok;
 }
 async function gsFetch(u,opt){const r=await fetch(u,{...opt,headers:{Authorization:'Bearer '+gsTok,'Content-Type':'application/json'}}),j=await r.json();if(j.error){if(r.status==401)gsTok=null;throw new Error(j.error.message)}return j}
 // the answer tab's title, sheet id and rows (+ which columns the user hid)
@@ -2251,7 +2252,8 @@ function renderSheetResults(){
   $('#gsLoad').onclick=()=>loadSheetRows();
   {const u=$('#gsUpg');if(u)u.onclick=()=>upgradeInPlace(u)}
   // opening the tab is a click, so the sign-in window (first time per hour) may open here
-  if(!(g&&Date.now()-g.at<30000))loadSheetRows();
+  // never pops a Google sign-in by itself: the script link reads without one; the old kind only with a still-valid sign-in
+  if(!(g&&Date.now()-g.at<30000))loadSheetRows(!viaScript());
   const need=()=>{if(!g){alert('먼저 접수 내역을 불러와 주세요.');return null}return V};
   $('#csv').onclick=()=>{const X=need();if(!X)return;const c=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
     const out=[X.head.map(c).join(','),...X.rows.map(x=>X.cols.map(i=>c(x.r[i])).join(','))].join('\n');
