@@ -338,6 +338,7 @@ dialog pre{background:#f5f5f6;padding:12px;border-radius:8px;overflow:auto;font-
 .mobed #stage .trow>.grip{position:absolute;left:-20px;top:50%;transform:translateY(-50%);opacity:0;transition:opacity .15s}
 .mobed #stage .trow:hover>.grip{opacity:1}
 .mobed #stage .grip{cursor:move}
+.mobed #stage .blk .rt:not(:focus),.mobed #stage .trow .rt:not(:focus){cursor:move}
 .mobed #stage .ansE{min-height:calc(2.6em + 16px)}
 .mobed #stage .bzw,.mobed #stage .bzw .rt{cursor:move}
 .mobed #stage .bzw{pointer-events:auto;outline:1.5px dashed transparent;outline-offset:4px;border-radius:6px}
@@ -1349,15 +1350,19 @@ let insAt=0,dragId=null,optTarget=null;
 document.addEventListener('mousedown',e=>{if(mobEdit)return;const g=e.target.closest&&e.target.closest('.grip');if(g)g.closest('.blk').draggable=true});
 document.addEventListener('pointerdown',e=>{
   if(!mobEdit||e.button)return;
-  const g=e.target.closest&&e.target.closest('#stage .grip'),q=form.qs[sel];if(!g||!q)return;
-  const el=g.closest('.blk,.trow');if(!el)return;
-  const key=g.dataset.tz||el.dataset.bid;if(!key)return;
-  e.preventDefault();e.stopPropagation();mobSel={k:'t',key};
-  const z=q.tz[key]=q.tz[key]||{x:0,y:0},x0=e.clientX,y0=e.clientY,X0=z.x,Y0=z.y,k=el.getBoundingClientRect().height/(el.offsetHeight||1);
-  document.body.style.userSelect='none';
-  const mv=ev=>{z.x=Math.round(Math.max(-800,Math.min(800,X0+(ev.clientX-x0)/k)));z.y=Math.round(Math.max(-800,Math.min(800,Y0+(ev.clientY-y0)/k)));el.style.position='relative';el.style.left=z.x+'px';el.style.top=z.y+'px';mobPosSync()};
-  mobPosSync();
-  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);document.body.style.userSelect='';save()};
+  const q=form.qs[sel];if(!q||!e.target.closest)return;
+  // the grip moves at once; the text itself moves too when it is not being edited (a press that travels 4px+), so a click still starts typing
+  const g=e.target.closest('#stage .grip'),rt=!g&&e.target.closest('#stage .blk .rt,#stage .trow .rt');
+  if(!g&&!(rt&&document.activeElement!==rt&&!rt.closest('.bzw,.tbox,.choice')))return;
+  const el=(g||rt).closest('.blk,.trow');if(!el)return;
+  const key=g?(g.dataset.tz||el.dataset.bid):(el.classList.contains('trow')?'title':el.dataset.bid);if(!key)return;
+  if(g){e.preventDefault();e.stopPropagation()}
+  const z=q.tz[key]||{x:0,y:0},x0=e.clientX,y0=e.clientY,X0=z.x,Y0=z.y,k=el.getBoundingClientRect().height/(el.offsetHeight||1);
+  let on=!!g;const start=()=>{on=true;q.tz[key]=z;mobSel={k:'t',key};document.body.style.userSelect='none';if(document.activeElement&&document.activeElement.blur)document.activeElement.blur()};
+  if(g)start();
+  const mv=ev=>{if(!on){if(Math.hypot(ev.clientX-x0,ev.clientY-y0)<4)return;start()}getSelection().removeAllRanges();z.x=Math.round(Math.max(-800,Math.min(800,X0+(ev.clientX-x0)/k)));z.y=Math.round(Math.max(-800,Math.min(800,Y0+(ev.clientY-y0)/k)));el.style.position='relative';el.style.left=z.x+'px';el.style.top=z.y+'px';mobPosSync()};
+  if(g)mobPosSync();
+  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(!on)return;document.body.style.userSelect='';save()};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);
 },true);
 document.addEventListener('dragstart',e=>{
