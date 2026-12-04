@@ -338,7 +338,6 @@ dialog pre{background:#f5f5f6;padding:12px;border-radius:8px;overflow:auto;font-
 .mobed #stage .trow>.grip{position:absolute;left:-20px;top:50%;transform:translateY(-50%);opacity:0;transition:opacity .15s}
 .mobed #stage .trow:hover>.grip{opacity:1}
 .mobed #stage .grip{cursor:move}
-.mobed #stage .blk .rt:not(:focus),.mobed #stage .trow .rt:not(:focus){cursor:move}
 .mobed #stage .ansE{min-height:calc(2.6em + 16px)}
 .mobed #stage .bzw,.mobed #stage .bzw .rt{cursor:move}
 .mobed #stage .bzw{pointer-events:auto;outline:1.5px dashed transparent;outline-offset:4px;border-radius:6px}
@@ -655,9 +654,10 @@ function laySet(q,L){
 // made follows the PC wording again (with phone-shrunk sizes), so the two never drift apart in content.
 function mobLay(q){
   const P=layGet(q),M=q.mo||{},s=M.src||{},sb=s.b||{},st=s.t||{};
-  if(M.th!=null&&s.tt===q.title){P.th=M.th;P.tt=M.tt}else P.th=shrinkPx(P.th);
-  for(const id in P.b){const m=M.b&&M.b[id];if(m&&sb[id]===P.b[id].text)P.b[id]={...m};else P.b[id].html=shrinkPx(P.b[id].html)}
-  for(const id in P.t){const m=M.t&&M.t[id];if(m&&st[id]===P.t[id].text)P.t[id]={...m};else if(m)Object.assign(P.t[id],{x:m.x,y:m.y,w:m.w,fs:m.fs})}
+  const same=(a,b)=>String(a??'').replace(/\s+/g,' ').trim()===String(b??'').replace(/\s+/g,' ').trim();   // wording equal (spacing/line breaks aside)
+  if(M.th!=null&&same(s.tt,q.title)){P.th=M.th;P.tt=M.tt}else P.th=shrinkPx(P.th);
+  for(const id in P.b){const m=M.b&&M.b[id];if(m&&same(sb[id],P.b[id].text))P.b[id]={...m};else P.b[id].html=shrinkPx(P.b[id].html)}
+  for(const id in P.t){const m=M.t&&M.t[id];if(m&&same(st[id],P.t[id].text))P.t[id]={...m};else if(m)Object.assign(P.t[id],{x:m.x,y:m.y,w:m.w,fs:m.fs})}
   for(const id in P.i)if(M.i&&M.i[id])P.i[id]={...M.i[id]};
   if(M.lay)P.lay=M.lay;if(M.bs)P.bs=M.bs;if(M.bz)P.bz={...P.bz,...M.bz};if(M.tz)P.tz={...P.tz,...M.tz};
   for(const id in P.nl)if(M.nl&&id in M.nl)P.nl[id]=M.nl[id];
@@ -1352,7 +1352,7 @@ document.addEventListener('pointerdown',e=>{
   if(!mobEdit||e.button)return;
   const q=form.qs[sel];if(!q||!e.target.closest)return;
   // the grip moves at once; the text itself moves too when it is not being edited (a press that travels 4px+), so a click still starts typing
-  const g=e.target.closest('#stage .grip'),rt=!g&&e.target.closest('#stage .blk .rt,#stage .trow .rt');
+  const g=e.target.closest('#stage .grip'),rt=null;   // the text itself is for typing/selecting (font size etc.); a line moves by its ⠿ grip
   if(!g&&!(rt&&document.activeElement!==rt&&!rt.closest('.bzw,.tbox,.choice')))return;
   const el=(g||rt).closest('.blk,.trow');if(!el)return;
   const key=g?(g.dataset.tz||el.dataset.bid):(el.classList.contains('trow')?'title':el.dataset.bid);if(!key)return;
