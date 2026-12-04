@@ -1865,7 +1865,10 @@ async function createLink(keepSheet){
     say('② 시트에 질문 열을 쓰는 중…');
     const vurl=`https://sheets.googleapis.com/v4/spreadsheets/${sh.spreadsheetId}/values/`,cell=r=>encodeURIComponent(tab?`'${tab}'!${r}`:r);
     const old=oldId||exId?(((await gapi(tok,vurl+cell('A1:ZZ1'),'GET')).values||[])[0]||[]):[];
-    await gapi(tok,vurl+cell('A1')+'?valueInputOption=RAW','PUT',{values:[[...old,...sheetHead().filter(h=>!old.includes(h))]]});
+    // a column already tagged for an answer (from an earlier link, maybe renamed in row 1) is reused, not added again
+    const tagged=new Set(),tsid=((sh.spreadsheetUrl||'').match(/gid=(\d+)/)||[])[1];
+    if(old.length)try{((await gapi(tok,`https://sheets.googleapis.com/v4/spreadsheets/${sh.spreadsheetId}/developerMetadata:search`,'POST',{dataFilters:[{developerMetadataLookup:{metadataKey:'ff'}}]})).matchedDeveloperMetadata||[]).forEach(m=>{const d=m.developerMetadata,r=d.location&&d.location.dimensionRange;if(!tsid||!r||String(r.sheetId)===tsid)tagged.add(d.metadataValue)})}catch{}
+    await gapi(tok,vurl+cell('A1')+'?valueInputOption=RAW','PUT',{values:[[...old,...sheetKeys().filter(([k,t])=>!tagged.has(k)&&!old.includes(t)).map(c=>c[1])]]});
     say('③ 스크립트를 시트에 연결하는 중…');
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pr.scriptId}/content`,'PUT',{files:[
       {name:'Code',type:'SERVER_JS',source:gsCode(sh.spreadsheetId,key,tab)},
