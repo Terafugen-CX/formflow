@@ -474,6 +474,7 @@ body.athome header #who{margin-left:auto}
       <label id="gsKeepRow"><input type="radio" name="gsMode" value="keep"> 지금 연동된 시트 유지 (스크립트·질문 열 업데이트)</label>
       <label><input type="radio" name="gsMode" value="new"> 새 시트 만들어 연동</label>
       <label><input type="radio" name="gsMode" value="exist"> 기존 시트에 새 탭 만들어 연동</label>
+      <label><input type="radio" name="gsMode" value="tab"> 기존 시트의 기존 탭에 그대로 연동 (그 탭 주소 붙여넣기)</label>
     </div>
     <input id="gsExisting" placeholder="기존 시트 주소 붙여넣기 — https://docs.google.com/spreadsheets/d/…" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin:0 0 10px">
     <button class="btn sm" id="gsMake">연동하기</button>
@@ -1810,8 +1811,8 @@ document.addEventListener('input',e=>{
 });
 const gsMode=()=>(document.querySelector('input[name=gsMode]:checked')||{}).value||'new';
 function gsModeUI(){
-  const m=gsMode();$('#gsExisting').hidden=m!='exist';
-  $('#gsMake').textContent=m=='keep'?(needsUpgrade()?'연동 업데이트 (시트 유지)':'스크립트·질문 열 업데이트'):m=='exist'?'기존 시트에 탭 만들고 연동':'새 시트 만들고 연동';
+  const m=gsMode();$('#gsExisting').hidden=m!='exist'&&m!='tab';
+  $('#gsMake').textContent=m=='keep'?(needsUpgrade()?'연동 업데이트 (시트 유지)':'스크립트·질문 열 업데이트'):m=='exist'?'기존 시트에 탭 만들고 연동':m=='tab'?'기존 탭에 연동':'새 시트 만들고 연동';
 }
 document.addEventListener('change',e=>{if(e.target.name=='gsMode')gsModeUI()});
 document.addEventListener('click',e=>{
@@ -1837,8 +1838,17 @@ async function createLink(keepSheet){
     say('① 응답 수집 스크립트를 만드는 중…');
     const pr=await gapi(tok,'https://script.googleapis.com/v1/projects','POST',{title:'FormFlow 연동 - '+form.title});
     let sh={spreadsheetId:oldId,spreadsheetUrl:form.sheetUrl},tab=keepSheet?(form.sheetTab||''):'';
-    const exId=!keepSheet&&gsMode()=='exist'&&(($('#gsExisting').value||'').match(/\/spreadsheets\/d\/([\w-]+)/)||[])[1];
-    if(exId){
+    const exId=!keepSheet&&(gsMode()=='exist'||gsMode()=='tab')&&(($('#gsExisting').value||'').match(/\/spreadsheets\/d\/([\w-]+)/)||[])[1];
+    if(exId&&gsMode()=='tab'){
+      // existing tab, as is: the tab in the pasted address (#gid=…), else the first tab. Its rows and columns stay; missing question columns are added at the end
+      say('② 기존 탭을 확인하는 중…');
+      const gid=(($('#gsExisting').value||'').match(/gid=(\d+)/)||[])[1];
+      const ps=((await gapi(tok,`https://sheets.googleapis.com/v4/spreadsheets/${exId}?fields=sheets.properties`,'GET')).sheets||[]).map(s=>s.properties);
+      const p=gid!=null?ps.find(x=>String(x.sheetId)===gid):ps[0];
+      if(!p)throw new Error('붙여넣은 주소의 탭을 찾지 못했습니다');
+      tab=p.title;sh={spreadsheetId:exId,spreadsheetUrl:`https://docs.google.com/spreadsheets/d/${exId}/edit#gid=${p.sheetId}`};
+    }
+    else if(exId){
       // existing spreadsheet: answers go to a tab named after the form (reused if it already exists)
       say('② 기존 시트에 새 탭을 만드는 중…');
       tab=(form.title||'응답').replace(/[\[\]*?:\/\\']/g,' ').trim().slice(0,90)||'응답';
@@ -1873,7 +1883,7 @@ async function createLink(keepSheet){
 document.addEventListener('click',e=>{
   if(e.target.id=='gsMake'){
     const m=gsMode();
-    if(m=='exist'&&!/\/spreadsheets\/d\/[\w-]+/.test($('#gsExisting').value)){$('#gsStatus').textContent='기존 시트 주소를 붙여넣어 주세요 (https://docs.google.com/spreadsheets/d/…)';return}
+    if((m=='exist'||m=='tab')&&!/\/spreadsheets\/d\/[\w-]+/.test($('#gsExisting').value)){$('#gsStatus').textContent='기존 시트 주소를 붙여넣어 주세요 (https://docs.google.com/spreadsheets/d/…)';return}
     createLink(m=='keep');
   }
   else if(e.target.closest('#gs')||e.target.closest('#gs2')){try{$('#gcid').value=form.gcid||localStorage.ff_gcid||''}catch{}$('#gsStatus').textContent='';$('#gcidBox').hidden=!!savedCid();$('#gsExisting').value='';document.querySelectorAll('input[name=gsMode]').forEach(r=>r.checked=false);showSheetState()}
