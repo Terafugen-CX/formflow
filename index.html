@@ -1241,7 +1241,8 @@ $('#tbFont').addEventListener('change',e=>{const v=e.target.value;if(v)fmt(()=>d
 function applySize(px){
   fmt(()=>{
     document.execCommand('fontSize',false,'7');
-    lastRt.querySelectorAll('font[size="7"],span').forEach(el=>{
+    // the browser marks the new size as xxx-large on whatever element it touched (span, but also b/i/u…): turn every one into px
+    lastRt.querySelectorAll('font[size="7"],[style*="xxx-large"]').forEach(el=>{
       if(el.tagName=='FONT'){const sp=document.createElement('span');sp.style.fontSize=px+'px';sp.innerHTML=el.innerHTML;el.replaceWith(sp)}
       else if(el.style.fontSize=='xxx-large')el.style.fontSize=px+'px';
     });
