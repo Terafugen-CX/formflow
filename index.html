@@ -840,6 +840,15 @@ function imageBoxes(q){
   return q.images.map(t=>`<div class="ibox" data-iid="${t.id}" style="left:${t.x}%;top:${t.y}%;width:${t.w}cqw;height:${t.h}cqw"><img src="${t.src}" draggable="false"><span class="igrip" title="드래그해서 이동">⠿</span><button class="idel" data-idel="${t.id}" title="삭제">✕</button><button class="icut" data-icut="${t.id}" title="${t.orig?'원본으로 되돌리기':'배경 제거 (누끼)'}">${t.orig?'↺':'✂'}</button>${t.orig?`<input type="range" class="itol" min="10" max="120" value="${t.tol}" data-itol="${t.id}" title="배경 제거 강도">`:''}<i class="ih" data-dir="l"></i><i class="ih" data-dir="r"></i><i class="ih" data-dir="t"></i><i class="ih" data-dir="b"></i><i class="ih" data-dir="tl"></i><i class="ih" data-dir="tr"></i><i class="ih" data-dir="bl"></i><i class="ih" data-dir="br"></i></div>`).join('');
 }
 // content lines in list order. low=false: lines above the page's main control, low=true: lines below it (answer box, checkboxes)
+// the clicked line's look (size, color, bold… of its first text) as an empty line to type into; a zero-width space keeps the caret inside the styling
+function styleOf(html){
+  if(!html)return '';
+  const t=document.createElement('template');t.innerHTML=html;
+  const w=document.createTreeWalker(t.content,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())&&!n.nodeValue.trim());if(!n)return '';
+  let out=document.createTextNode('\u200b');
+  for(let e=n.parentNode;e&&e.nodeType==1;e=e.parentNode){const c=e.cloneNode(false);c.append(out);out=c}
+  const d=document.createElement('div');d.append(out);return d.innerHTML;
+}
 function blocksEditor(q,low){
   const rows=q.blocks.filter(b=>low===undefined||!!b.low===!!low).map(b=>b.kind=='img'
     ?`<div class="blk" data-bid="${b.id}" style="${tzStyle(q,b.id)}"><span class="grip" title="드래그해서 위치 이동">⠿</span><div style="flex:1"><img class="qimg" draggable="false" src="${b.src}" style="max-height:160px;margin:0"></div><span class="badd">${BADD}</span><button class="ico" data-bdel="${b.id}" title="삭제">✕</button></div>`
@@ -1053,7 +1062,7 @@ document.addEventListener('input',e=>{
     if(k.startsWith('t:')){const tb=(q.texts||[]).find(x=>x.id==k.slice(2));if(tb){tb.html=cleanHtml(t.innerHTML);tb.text=t.innerText.trim()}}
     else if(k=='endbtn')q.endBtn=t.innerText.trim().slice(0,40);
     else if(k=='startbtn')q.btn=t.innerText.trim().slice(0,40);
-    else if(k.startsWith('b:')){const b=q.blocks.find(x=>x.id==k.slice(2));if(b){b.html=cleanHtml(t.innerHTML);b.text=t.innerText.trim()}}
+    else if(k.startsWith('b:')){const b=q.blocks.find(x=>x.id==k.slice(2));if(b){b.html=cleanHtml(t.innerHTML);b.text=t.innerText.replace(/\u200b/g,'').trim()}}
     else{q.titleHtml=cleanTitle(t.innerHTML);q.title=t.innerText.trim();const el=document.querySelectorAll('.qitem .t')[sel];if(el)el.textContent=q.title}
   }
   else if(t.dataset.ot!=null){const o=q.options.find(x=>x.id==t.dataset.ot);if(o)o.text=t.isContentEditable?t.innerText.trim():t.value;if(!t.isContentEditable)refreshStage()}
@@ -1129,12 +1138,14 @@ document.addEventListener('click',e=>{
     else{const at=fe<0?form.qs.length:fe;form.qs.splice(at,0,nq);sel=at}   // new pages go above the end screens
   }
   else if(d.addtxt!=null||d.addimg!=null){
-    const bl=t.closest('.blk'),idx=bl?q.blocks.findIndex(b=>b.id==bl.dataset.bid)+1:q.blocks.length;
+    const bl=t.closest('.blk'),at=bl?q.blocks.findIndex(b=>b.id==bl.dataset.bid):-1;
+    // ＋ adds at the bottom of the clicked line's area (above / below the page's main control), not right under it
+    const idx=at<0?q.blocks.length:q.blocks.reduce((a,b,j)=>!!b.low===!!q.blocks[at].low?j+1:a,at+1);
     if(d.addimg!=null){insAt=idx;optTarget=null;$('#imgFile').click();return}
     const from=bl&&q.blocks.find(b=>b.id==bl.dataset.bid);   // new plain line stays in the same area (above/below) as the clicked one
     // ＋ on an answer box adds another answer box, on a checkbox line another checkbox line, otherwise a content line
     const nk=from&&(from.kind=='answer'||from.kind=='check')?from.kind:'text';
-    q.blocks.splice(idx,0,{id:uid(),kind:nk,low:!!(from&&from.low),text:'',html:''});
+    q.blocks.splice(idx,0,{id:uid(),kind:nk,low:!!(from&&from.low),text:'',html:styleOf(from&&from.html)});
   }
   else if(d.bdel){q.blocks=q.blocks.filter(b=>b.id!=d.bdel);q.am=true}
   else if(t.id=='addlb'){scoreRows(q).forEach(n=>{if(q.labels[n]===undefined)q.labels[n]=''});const n=Array.from({length:10},(_,i)=>i+1).find(i=>q.labels[i]===undefined);if(!n)return;q.labels[n]=''}
