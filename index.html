@@ -1839,6 +1839,21 @@ function colNamesFromOtherForms(){
   sheetCols(form.qs,true).forEach(([k,l])=>{if(!form.colNames[k]&&known[l]){form.colNames[k]=known[l];n++}});
   if(n)save();return n;
 }
+// questions without a chosen column: a sheet column whose title is inside the question ("차감 / 입금 진행 여부" in "반품비 차감 / 입금 진행 여부를 선택해 주세요")
+let autoMapped=[];
+function autoMapCols(heads){
+  form.colNames=form.colNames||{};colNamesFromOtherForms();
+  const norm=x=>String(x||'').replace(/^\s*\d+[\.)]\s*/,'').replace(/[\s\/·.,()\[\]※*?!~:-]/g,'');
+  const hs=heads.filter(Boolean).map(String),used=new Set(Object.values(form.colNames));let n=0;
+  sheetCols(form.qs,true).forEach(([k,l])=>{
+    if(k.includes('#')||form.colNames[k]||hs.includes(l))return;
+    // score = share of the column title's letter pairs found in the question (whole title inside = 1); at least half must match
+    const nl=norm(l),bg=x=>{const o=[];for(let i=0;i<x.length-1;i++)o.push(x.slice(i,i+2));return o};let best='',bs=0;
+    hs.forEach(h=>{const nh=norm(h);if(nh.length<2||used.has(h))return;const b=bg(nh),sc=nl.includes(nh)?1:b.filter(x=>nl.includes(x)).length/b.length;if(sc>bs||(sc==bs&&h.length>best.length)){bs=sc;best=h}});
+    if(best&&bs>=0.5){form.colNames[k]=best;used.add(best);n++;autoMapped.push(l+' → '+best)}
+  });
+  if(n)save();return n;
+}
 function renderColMap(linked){
   $('#gsColsBox').hidden=!linked;if(!linked)return;
   colNamesFromOtherForms();
@@ -2459,6 +2474,8 @@ function linkDialog(url){
 $('#share').onclick=async()=>{
   if(form.loginRequired&&!form.gcid){alert('구글 로그인을 쓰려면 먼저 오른쪽 패널에 구글 클라이언트 ID를 입력해 주세요.');return}
   const m=mobQ;mobOut();
+  // match questions to the sheet's own column titles before the form is saved for respondents
+  if(form.webhook&&form.sheetUrl){try{const h=await (await fetch(form.webhook+'?heads=1')).json();if(Array.isArray(h)){autoMapped=[];if(autoMapCols(h))alert('질문을 시트의 기존 열에 자동으로 연결했습니다:\n\n'+autoMapped.join('\n')+'\n\n틀린 연결은 Sheet 연결 창의 "열 연결"에서 고칠 수 있습니다.')}}catch{}}
   const {id,sheetUrl,sheetTab,wkey,sv,lock,...f0}=form,f=JSON.parse(JSON.stringify(f0)),base=location.href.split('#')[0],dep=(form.webhook||'').match(/\/s\/([\w-]+)\/exec$/);
   if(m)mobIn(m);
   const openSheet=()=>{$('#gs2').click();$('#sheetGuide').open||$('#sheetGuide').showModal()};
