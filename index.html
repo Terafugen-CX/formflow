@@ -396,6 +396,9 @@ th{background:var(--card);font-weight:600}
 #vResults th,#vResults td{white-space:nowrap}#vResults .rdel{position:sticky;right:0;background:var(--bg,#fff);width:1%;padding:6px}#vResults th.rdel{background:var(--card)}#vResults .rdel .ico{display:block;color:#999}#vResults .rdel .ico:hover{color:#c0392b}#vResults table{width:auto;min-width:100%}
 .hide{display:none!important}
 .gsupg{background:#fff7e6;border:1px solid #f5d08a;border-radius:10px;padding:10px 12px;font-size:13px;margin:0 0 12px;line-height:1.7}.gsupg .btn{margin-left:6px}
+.mapdlg{max-width:640px}.maprows{max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.maprow{display:grid;grid-template-columns:1fr 220px;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line);font-size:13px}.maprow:last-child{border-bottom:0}
+.maprow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.maprow select{padding:4px 6px;border:1px solid var(--line);border-radius:6px}.maprow.new{background:#fff7e6}
 .gsres{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px;background:#fff}
 /* 홈: folder cards */
 header .logo{cursor:pointer}
@@ -1731,7 +1734,7 @@ function doGet(e){
     return ContentService.createTextOutput(j||'null').setMimeType(ContentService.MimeType.JSON);
   }
   if(e&&e.parameter&&e.parameter.heads)return ContentService.createTextOutput(JSON.stringify(heads(ansSheet(SpreadsheetApp.openById('${id}'))))).setMimeType(ContentService.MimeType.JSON);
-  return ContentService.createTextOutput('FormFlow 연동 정상 v11');   // version: the app updates older scripts in place
+  return ContentService.createTextOutput('FormFlow 연동 정상 v12');   // version: the app updates older scripts in place
 }
 function doPost(e){
   var d=JSON.parse(e.postData.contents);
@@ -1743,6 +1746,7 @@ function doPost(e){
     for(var i=0;i<j.length;i+=40000)rows.push([j.slice(i,i+40000)]);
     fs.getRange(1,1,rows.length,1).setNumberFormat('@').setValues(rows);toCache(j);
     var sh0=ansSheet(ss);
+    if(d.keys&&d.reset)d.keys.forEach(function(p){if(String(p[0])!=='at')sh0.createDeveloperMetadataFinder().withKey('ff').withValue(String(p[0])).find().forEach(function(m){m.remove()})});
     if(d.keys){LIVE={};d.keys.forEach(function(p){LIVE[String(p[0])]=1});var h0=heads(sh0);d.keys.forEach(function(p){colOf(sh0,String(p[0]),String(p[1]),h0)})}
     else{var lc=sh0.getLastColumn(),hd=lc?sh0.getRange(1,1,1,lc).getValues()[0]:[];
       (d.cols||[]).forEach(function(c){c=String(c);if(hd.indexOf(c)<0){hd.push(c);sh0.getRange(1,hd.length).setValue(c)}});}
@@ -1958,7 +1962,7 @@ async function createLink(keepSheet){
       const ep=(dep.entryPoints||[]).find(x=>x.webApp);
       form.webhook=(ep&&ep.webApp.url)||`https://script.google.com/macros/s/${dep.deploymentId}/exec`;
     }
-    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=useKey;form.sv=11;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
+    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=useKey;form.sv=12;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
     if(pid0){say('✓ 연동을 업데이트했습니다. 공유 링크는 그대로이고 승인도 다시 할 필요 없습니다. "공유 링크 복사"를 한 번 눌러 바뀐 질문을 저장해 주세요.');return}
     say(oldId?'✓ 연동을 업데이트했습니다. 아래 "최초 1회 승인하기"를 눌러 승인한 뒤 "공유 링크 복사"를 다시 눌러 주세요. 응답은 기존 시트에 계속 쌓입니다.':'✓ 시트 생성과 연동이 끝났습니다. 아래 "최초 1회 승인하기"를 눌러 권한을 승인하면 응답이 시트에 쌓입니다.');
   }catch(e){say('실패: '+e.message+' — Apps Script API가 꺼져 있다면 script.google.com/home/usersettings 에서 켜 주세요.')}
@@ -2344,7 +2348,7 @@ async function upgradeInPlace(btn){
       {name:'appsscript',type:'JSON',source:JSON.stringify({timeZone:'Asia/Seoul',runtimeVersion:'V8',exceptionLogging:'STACKDRIVER',webapp:{access:'ANYONE_ANONYMOUS',executeAs:'USER_DEPLOYING'}})}]});
     const ver=await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/versions`,'POST',{description:'FormFlow 응답 보기'});
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/deployments/${dep}`,'PUT',{deploymentConfig:{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'}});
-    form.scriptId=pid;form.sv=11;save();gsRows=null;
+    form.scriptId=pid;form.sv=12;save();gsRows=null;
     toast('연동 스크립트를 업데이트했습니다');if(view=='results')renderResults();return true;
   }catch(e){alert('업데이트 실패: '+e.message);btn.disabled=false;btn.textContent=txt;return false}
 }
@@ -2352,7 +2356,7 @@ function renderSheetResults(){
   const g=gsRows&&gsRows.fid==form.id?gsRows:null,V=g&&gsVis(g);
   $('#vResults').innerHTML=`<h2>${esc(form.title)} — 응답${V?' '+V.rows.length+'건':''}</h2>
   <p style="color:var(--muted);margin-top:0">연동된 구글 시트의 접수 내역입니다 (휴대폰·PC 모두, 최신순, 시트에서 숨긴 열 제외). 이 화면을 열어 두면 30초마다 자동으로 갱신됩니다.</p>
-  ${(form.sv||0)>=11?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결 · 여러 폼이 한 탭을 같이 쓰기 · 이 폼의 응답만 보기). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
+  ${(form.sv||0)>=12?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결 · 여러 폼이 한 탭을 같이 쓰기 · 이 폼의 응답만 보기). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="xlsx">엑셀(.xlsx) 내보내기</button><button class="btn ghost sm" id="csv">CSV</button><button class="btn ghost sm" id="gsLoad">${g?'↻ 새로고침':'구글 로그인해서 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
   ${!g?'':V.rows.length?`<div style="overflow:auto;margin-top:16px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.rows.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div>`:'<p style="color:var(--muted);margin-top:16px">아직 이 폼으로 접수된 응답이 없습니다.</p>'}
   ${g&&V.old.length?`<details style="margin-top:18px"><summary style="cursor:pointer;color:var(--muted);font-size:13px">폼 구분 이전에 시트에 쌓인 응답 ${V.old.length}건 (어느 폼 응답인지 표시가 없는 줄)</summary><div style="margin:8px 0;font-size:13px">이 폼의 응답이 맞으면 <button class="btn sm" id="gsClaim">이 폼 응답으로 가져오기</button> — 가져오면 이 폼에서만 보이고 다른 폼에서는 사라집니다.</div><div style="overflow:auto;margin-top:8px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.old.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div></details>`:''}`;
@@ -2494,6 +2498,30 @@ document.addEventListener('click',e=>{
   if(b){$('#playMenu').hidden=true;b.dataset.pm=='mo'?startPhone():startRun()}
 });
 $('#playPhone').onclick=()=>{mobOut();mobEdit=!mobEdit;document.body.classList.toggle('mobed',mobEdit);if(view!='build')setView('build');else renderBuild()};
+// which sheet column each question's answer goes to: one row per question, a list of the sheet's row-1 titles
+function mapDialog(hs,rows){
+  return new Promise(res=>{
+    const cn=form.colNames||{},NEW='__new';
+    const pick=(k,l)=>hs.includes(cn[k])?cn[k]:hs.includes(l)?l:NEW;
+    const opts=v=>hs.filter(x=>x!=='시간').map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('')+`<option value="${NEW}" ${v===NEW?'selected':''}>➕ 새 열로 추가</option>`;
+    const d=document.createElement('dialog');d.className='slugdlg mapdlg';
+    d.innerHTML=`<h3>시트 열 연결 확인</h3><p style="font-size:13px;color:var(--muted);margin:0 0 10px">각 질문의 답이 들어갈 시트 열입니다. 틀린 곳은 바꿔 주세요. ("➕ 새 열"은 시트 오른쪽 끝에 새로 만듭니다)</p>
+      <div class="maprows">${rows.map(([k,l])=>{const v=pick(k,l);return `<div class="maprow${v===NEW?' new':''}"><span title="${esc(l)}">${esc(l)}</span><select data-mk="${esc(k)}" data-ml="${esc(l)}">${opts(v)}</select></div>`}).join('')}</div>
+      <div class="sbtns"><button class="btn sm" data-ok>이대로 저장</button><button class="btn ghost sm" data-x>취소</button></div>`;
+    document.body.append(d);
+    d.querySelectorAll('select').forEach(sl=>sl.onchange=()=>sl.parentElement.classList.toggle('new',sl.value===NEW));
+    d.querySelector('[data-ok]').onclick=()=>{
+      const sel=[...d.querySelectorAll('select')],seen={};
+      for(const sl of sel){if(sl.value!==NEW){if(seen[sl.value]){alert('"'+sl.value+'" 열이 두 질문에 연결돼 있습니다. 하나만 고르세요.');return}seen[sl.value]=1}}
+      form.colNames=form.colNames||{};
+      sel.forEach(sl=>{const k=sl.dataset.mk,l=sl.dataset.ml;if(sl.value===NEW||sl.value===l)delete form.colNames[k];else form.colNames[k]=sl.value});
+      form.mapOk=1;save();d.close();res(true);
+    };
+    d.querySelector('[data-x]').onclick=()=>{d.close();res(false)};
+    d.addEventListener('cancel',()=>res(false));d.onclose=()=>d.remove();
+    d.showModal();
+  });
+}
 // long links can't go through prompt() (it cuts them): show them in a box with a copy button
 function linkDialog(url){
   const d=document.createElement('dialog');d.className='slugdlg';
@@ -2509,17 +2537,21 @@ $('#share').onclick=async()=>{
   if(form.webhook&&form.sheetUrl&&form.wkey){
     let v='';try{v=await (await fetch(form.webhook)).text()}catch{}
     const n=+((v.match(/ v(\d+)/)||[])[1]||0);
-    if(v.includes('FormFlow')&&n<11){
+    if(v.includes('FormFlow')&&n<12){
       if(!confirm('시트 연동 스크립트를 최신으로 바꿔야 질문이 기존 열에 맞게 기록됩니다.\n지금 업데이트할까요? (공유 링크·시트는 그대로, 구글 로그인 창이 한 번 뜹니다)')){if(m)mobIn(m);return}
       if(!await upgradeInPlace(null)){if(m)mobIn(m);return}
     }
   }
-  // match questions to the sheet's own column titles before the form is saved for respondents
-  if(form.webhook&&form.sheetUrl){try{const h=await (await fetch(form.webhook+'?heads=1')).json();if(Array.isArray(h)){autoMapped=[];if(autoMapCols(h))alert('질문을 시트의 기존 열에 자동으로 연결했습니다:\n\n'+autoMapped.join('\n')+'\n\n틀린 연결은 Sheet 연결 창의 "열 연결"에서 고칠 수 있습니다.')
-    // questions that still have no column in the sheet would get new columns at the far right: say which, and let the user fix it first
-    const miss=sheetCols(form.qs).filter(([k,l])=>!h.map(String).includes(l));
-    if(miss.length&&!confirm('아래 질문은 시트 1행에 맞는 열이 없어서, 접수되면 시트 오른쪽에 새 열이 생깁니다:'+'\n'+'\n'+miss.map(x=>'· '+x[1]).join('\n')+'\n'+'\n계속하려면 확인, 기존 열에 연결하려면 취소를 눌러 Sheet 연결 창의 "열 연결"에서 골라 주세요.')){if(m)mobIn(m);$('#gs2').click();$('#sheetGuide').open||$('#sheetGuide').showModal();return}
-  }}catch{}}
+  // match questions to the sheet's own columns, then show every match so it can be checked / changed before saving
+  if(form.webhook&&form.sheetUrl){
+    let h=null;try{h=await (await fetch(form.webhook+'?heads=1')).json()}catch{}
+    if(Array.isArray(h)){
+      autoMapped=[];autoMapCols(h);
+      const hs=h.filter(Boolean).map(String),rows=sheetCols(form.qs,true);
+      const unmatched=rows.some(([k,l])=>!hs.includes((form.colNames||{})[k]||l));
+      if(!form.mapOk||autoMapped.length||unmatched){if(!await mapDialog(hs,rows)){if(m)mobIn(m);return}}
+    }
+  }
   const {id,sheetUrl,sheetTab,wkey,sv,lock,...f0}=form,f=JSON.parse(JSON.stringify(f0)),base=location.href.split('#')[0],dep=(form.webhook||'').match(/\/s\/([\w-]+)\/exec$/);
   if(m)mobIn(m);
   const openSheet=()=>{$('#gs2').click();$('#sheetGuide').open||$('#sheetGuide').showModal()};
@@ -2532,7 +2564,7 @@ $('#share').onclick=async()=>{
   if(dep&&wkey){
     const btn=$('#share'),txt=btn.textContent;btn.disabled=true;btn.textContent='링크 만드는 중…';
     try{
-      await fetch(form.webhook,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({saveForm:1,key:wkey,form:await slimImages(JSON.parse(JSON.stringify(f))),cols:sheetHead(),keys:sheetKeys()})});
+      await fetch(form.webhook,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({saveForm:1,key:wkey,reset:1,form:await slimImages(JSON.parse(JSON.stringify(f))),cols:sheetHead(),keys:sheetKeys()})});
       // read it back the way a respondent will; fails until the script is approved once
       const back=await (await fetch(form.webhook+'?form=1')).json();
       if(!back||!Array.isArray(back.qs))throw 0;
