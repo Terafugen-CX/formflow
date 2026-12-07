@@ -399,6 +399,7 @@ th{background:var(--card);font-weight:600}
 .mapdlg{max-width:640px}.maprows{max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
 .maprow{display:grid;grid-template-columns:1fr 220px;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line);font-size:13px}.maprow:last-child{border-bottom:0}
 .maprow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.maprow select{padding:4px 6px;border:1px solid var(--line);border-radius:6px}.maprow.new{background:#fff7e6}
+.linkdlg{max-width:620px;padding:14px 16px}.linkdlg .lrow{display:flex;gap:8px;align-items:center}.linkdlg input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px}
 .gsres{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px;background:#fff}
 /* 홈: folder cards */
 header .logo{cursor:pointer}
@@ -2556,11 +2557,13 @@ function mapDialog(hs,rows){
 }
 // long links can't go through prompt() (it cuts them): show them in a box with a copy button
 function linkDialog(url){
-  const d=document.createElement('dialog');d.className='slugdlg';
-  d.innerHTML='<h3>공유 링크</h3><p style="font-size:13px;color:var(--muted);margin:0 0 8px">자동 복사가 막혀 있어 아래에서 복사해 주세요 (길이 '+url.length.toLocaleString()+'자).</p><textarea readonly rows="4"></textarea><div class="sbtns"><button class="btn sm" data-c>복사</button><button class="btn ghost sm" data-x>닫기</button></div>';
-  d.querySelector('textarea').value=url;document.body.append(d);
-  d.querySelector('[data-c]').onclick=async e=>{const ta=d.querySelector('textarea');ta.select();try{await navigator.clipboard.writeText(url)}catch{document.execCommand('copy')}e.target.textContent='복사됨 ✓'};
-  d.querySelector('[data-x]').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();
+  // one line: the link and a copy button (a click here is allowed to use the clipboard)
+  const d=document.createElement('dialog');d.className='slugdlg linkdlg';
+  d.innerHTML='<div class="lrow"><input readonly><button class="btn sm" data-c>복사</button><button class="ico" data-x title="닫기">✕</button></div>';
+  const inp=d.querySelector('input');inp.value=url;document.body.append(d);
+  inp.onfocus=()=>inp.select();
+  d.querySelector('[data-c]').onclick=async e=>{inp.select();try{await navigator.clipboard.writeText(url)}catch{document.execCommand('copy')}e.target.textContent='복사됨 ✓';setTimeout(()=>d.close(),700)};
+  d.querySelector('[data-x]').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();inp.select();
 }
 $('#share').onclick=async()=>{
   if(form.loginRequired&&!form.gcid){alert('구글 로그인을 쓰려면 먼저 오른쪽 패널에 구글 클라이언트 ID를 입력해 주세요.');return}
