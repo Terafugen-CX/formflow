@@ -2498,24 +2498,52 @@ document.addEventListener('click',e=>{
   if(b){$('#playMenu').hidden=true;b.dataset.pm=='mo'?startPhone():startRun()}
 });
 $('#playPhone').onclick=()=>{mobOut();mobEdit=!mobEdit;document.body.classList.toggle('mobed',mobEdit);if(view!='build')setView('build');else renderBuild()};
+// best sheet column for every question at once (each column used once). Scored on the question's core words
+// ("반품 원하시는 제품의 수량을 입력해 주세요" -> 반품 원하시는 제품의 수량), rare title words count more than common ones
+// ("반품" is in many titles), the most constrained question picks first, and on near ties the column further left wins
+// (the sheet's own columns come before ones the app added at the far right).
+function suggestMap(hs,rows){
+  // same meaning, different words (상품=제품, 주문자 이름=주문자명, 구매하신 플랫폼=구매처)
+  const SYN=[[/상품/g,'제품'],[/이름/g,'명'],[/구매하신\s*플랫폼|구매\s*플랫폼|플랫폼/g,'구매처']];
+  const N=x=>SYN.reduce((t,[r,v])=>t.replace(r,v),String(x||'')).replace(/[\s\/·.,()\[\]※*?!~:\-"']/g,'');
+  const core=l=>String(l).replace(/^\s*\d+[.)]\s*/,'').replace(/\(주관식[^)]*\)|\(체크\)/g,'').replace(/\s*(을|를|이|가)?\s*(입력|선택|기재|확인|작성)\S*\s*(해\s*)?(주세요|주십시오|바랍니다)?.*$/,'');
+  const stop=/^(여부|경우|및|혹은|다른|있는|원하시는)$/;
+  const cols=hs.map((h,i)=>({h,i,n:N(h),w:String(h).split(/[\s\/·,()]+/).map(N).filter(x=>x.length>=2&&!stop.test(x))})).filter(c=>c.h!=='시간'&&c.n.length>=2);
+  const df={};cols.forEach(c=>new Set(c.w).forEach(x=>df[x]=(df[x]||0)+1));
+  const score=(l,c)=>{const t=N(core(l));if(!t)return 0;if(t.includes(c.n))return 1;
+    if(c.w.length){const tw=c.w.reduce((a,x)=>a+1/df[x],0),hw=c.w.filter(x=>t.includes(x)).reduce((a,x)=>a+1/df[x],0);if(hw)return hw/tw*0.95}
+    const bg=[];for(let i=0;i<c.n.length-1;i++)bg.push(c.n.slice(i,i+2));return bg.filter(x=>t.includes(x)).length/bg.length*0.8};
+  const qs=rows.filter(([k,l])=>!/\((주관식|체크)/.test(l)).map(([k,l])=>{const sc=cols.map(c=>({c,s:score(l,c)})).filter(x=>x.s>=0.5).sort((a,b)=>b.s-a.s||a.c.i-b.c.i);return {k,sc}});
+  const out={},taken=new Set();
+  for(;;){
+    let best=null;
+    qs.forEach(q=>{if(out[q.k])return;const av=q.sc.filter(x=>!taken.has(x.c.h));if(!av.length)return;
+      const top=av[0],near=av.filter(x=>top.s>=1?x.s>=1:top.s-x.s<0.1).sort((a,b)=>a.c.i-b.c.i)[0],gap=top.s-(av[1]?av[1].s:0);
+      const cand={k:q.k,h:near.c.h,s:top.s,gap};if(!best||cand.s>best.s+1e-9||(Math.abs(cand.s-best.s)<1e-9&&cand.gap>best.gap))best=cand});
+    if(!best)break;out[best.k]=best.h;taken.add(best.h);
+  }
+  return out;
+}
 // which sheet column each question's answer goes to: one row per question, a list of the sheet's row-1 titles
 function mapDialog(hs,rows){
   return new Promise(res=>{
     const cn=form.colNames||{},NEW='__new';
-    const pick=(k,l)=>hs.includes(cn[k])?cn[k]:hs.includes(l)?l:NEW;
+    const sug=suggestMap(hs,rows),lock=form.colLock||{};
+    const pick=(k,l)=>lock[k]&&hs.includes(cn[k])?cn[k]:sug[k]||(hs.includes(l)?l:hs.includes(cn[k])?cn[k]:NEW);
     const opts=v=>hs.filter(x=>x!=='시간').map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('')+`<option value="${NEW}" ${v===NEW?'selected':''}>➕ 새 열로 추가</option>`;
     const d=document.createElement('dialog');d.className='slugdlg mapdlg';
     d.innerHTML=`<h3>시트 열 연결 확인</h3><p style="font-size:13px;color:var(--muted);margin:0 0 10px">각 질문의 답이 들어갈 시트 열입니다. 틀린 곳은 바꿔 주세요. ("➕ 새 열"은 시트 오른쪽 끝에 새로 만듭니다)</p>
       <div class="maprows">${rows.map(([k,l])=>{const v=pick(k,l);return `<div class="maprow${v===NEW?' new':''}"><span title="${esc(l)}">${esc(l)}</span><select data-mk="${esc(k)}" data-ml="${esc(l)}">${opts(v)}</select></div>`}).join('')}</div>
       <div class="sbtns"><button class="btn sm" data-ok>이대로 저장</button><button class="btn ghost sm" data-x>취소</button></div>`;
     document.body.append(d);
-    d.querySelectorAll('select').forEach(sl=>sl.onchange=()=>sl.parentElement.classList.toggle('new',sl.value===NEW));
+    d.querySelectorAll('select').forEach(sl=>sl.onchange=()=>{sl.dataset.man=1;sl.parentElement.classList.toggle('new',sl.value===NEW)});
     d.querySelector('[data-ok]').onclick=()=>{
       const sel=[...d.querySelectorAll('select')],seen={};
       for(const sl of sel){if(sl.value!==NEW){if(seen[sl.value]){alert('"'+sl.value+'" 열이 두 질문에 연결돼 있습니다. 하나만 고르세요.');return}seen[sl.value]=1}}
       form.colNames=form.colNames||{};
-      sel.forEach(sl=>{const k=sl.dataset.mk,l=sl.dataset.ml;if(sl.value===NEW||sl.value===l)delete form.colNames[k];else form.colNames[k]=sl.value});
-      form.mapOk=1;save();d.close();res(true);
+      form.colLock=form.colLock||{};
+      sel.forEach(sl=>{const k=sl.dataset.mk,l=sl.dataset.ml;if(sl.dataset.man)form.colLock[k]=1;if(sl.value===NEW||sl.value===l)delete form.colNames[k];else form.colNames[k]=sl.value});
+      form.mapOk=2;save();d.close();res(true);
     };
     d.querySelector('[data-x]').onclick=()=>{d.close();res(false)};
     d.addEventListener('cancel',()=>res(false));d.onclose=()=>d.remove();
@@ -2549,7 +2577,7 @@ $('#share').onclick=async()=>{
       autoMapped=[];autoMapCols(h);
       const hs=h.filter(Boolean).map(String),rows=sheetCols(form.qs,true);
       const unmatched=rows.some(([k,l])=>!hs.includes((form.colNames||{})[k]||l));
-      if(!form.mapOk||autoMapped.length||unmatched){if(!await mapDialog(hs,rows)){if(m)mobIn(m);return}}
+      if((form.mapOk||0)<2||autoMapped.length||unmatched){if(!await mapDialog(hs,rows)){if(m)mobIn(m);return}}
     }
   }
   const {id,sheetUrl,sheetTab,wkey,sv,lock,...f0}=form,f=JSON.parse(JSON.stringify(f0)),base=location.href.split('#')[0],dep=(form.webhook||'').match(/\/s\/([\w-]+)\/exec$/);
