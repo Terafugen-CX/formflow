@@ -2355,15 +2355,35 @@ async function upgradeInPlace(btn){
     toast('연동 스크립트를 업데이트했습니다');if(view=='results')renderResults();return true;
   }catch(e){alert('업데이트 실패: '+e.message);btn.disabled=false;btn.textContent=txt;return false}
 }
+// ⚙ 열 연결 설정: pick each question's sheet column, then save it to the sheet right away (no share needed)
+async function openColSettings(btn){
+  if(!form.webhook||!form.sheetUrl||!form.wkey){alert('먼저 Sheet 연결로 구글 시트를 연동해 주세요.');return}
+  const txt=btn.textContent;btn.disabled=true;btn.textContent='불러오는 중…';
+  try{
+    // the sheet script must be current (it rebuilds the column links): update it in place if needed
+    let v='';try{v=await (await fetch(form.webhook)).text()}catch{}
+    const n=+((v.match(/ v(\d+)/)||[])[1]||0);
+    if(v.includes('FormFlow')&&n<13&&!await upgradeInPlace(null))return;
+    let h=null;try{h=await (await fetch(form.webhook+'?heads=1')).json()}catch{}
+    if(!Array.isArray(h)){alert('시트 1행을 읽지 못했습니다. Sheet 연결 상태를 확인해 주세요.');return}
+    autoMapped=[];autoMapCols(h);
+    if(!await mapDialog(h.filter(Boolean).map(String),sheetCols(form.qs,true)))return;
+    btn.textContent='저장 중…';
+    mobOut();const {id,sheetUrl,sheetTab,wkey,sv,lock,...f0}=form;
+    await fetch(form.webhook,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({saveForm:1,key:form.wkey,reset:1,form:await slimImages(JSON.parse(JSON.stringify(f0))),cols:sheetHead(),keys:sheetKeys()})});
+    toast('열 연결을 저장했습니다. 다음 접수부터 적용됩니다');
+  }finally{btn.disabled=false;btn.textContent=txt}
+}
 function renderSheetResults(){
   const g=gsRows&&gsRows.fid==form.id?gsRows:null,V=g&&gsVis(g);
   $('#vResults').innerHTML=`<h2>${esc(form.title)} — 응답${V?' '+V.rows.length+'건':''}</h2>
   <p style="color:var(--muted);margin-top:0">연동된 구글 시트의 접수 내역입니다 (휴대폰·PC 모두, 최신순, 시트에서 숨긴 열 제외). 이 화면을 열어 두면 30초마다 자동으로 갱신됩니다.</p>
   ${(form.sv||0)>=13?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결 · 여러 폼이 한 탭을 같이 쓰기 · 이 폼의 응답만 보기). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
-  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="xlsx">엑셀(.xlsx) 내보내기</button><button class="btn ghost sm" id="csv">CSV</button><button class="btn ghost sm" id="gsLoad">${g?'↻ 새로고침':'구글 로그인해서 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="xlsx">엑셀(.xlsx) 내보내기</button><button class="btn ghost sm" id="csv">CSV</button><button class="btn ghost sm" id="gsLoad">${g?'↻ 새로고침':'구글 로그인해서 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><button class="btn ghost sm" id="gsSet">⚙ 열 연결 설정</button><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
   ${!g?'':V.rows.length?`<div style="overflow:auto;margin-top:16px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.rows.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div>`:'<p style="color:var(--muted);margin-top:16px">아직 이 폼으로 접수된 응답이 없습니다.</p>'}
   ${g&&V.old.length?`<details style="margin-top:18px"><summary style="cursor:pointer;color:var(--muted);font-size:13px">폼 구분 이전에 시트에 쌓인 응답 ${V.old.length}건 (어느 폼 응답인지 표시가 없는 줄)</summary><div style="margin:8px 0;font-size:13px">이 폼의 응답이 맞으면 <button class="btn sm" id="gsClaim">이 폼 응답으로 가져오기</button> — 가져오면 이 폼에서만 보이고 다른 폼에서는 사라집니다.</div><div style="overflow:auto;margin-top:8px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.old.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div></details>`:''}`;
   $('#gsLoad').onclick=()=>loadSheetRows();
+  {const b=$('#gsSet');if(b)b.onclick=()=>openColSettings(b)}
   {const u=$('#gsUpg');if(u)u.onclick=()=>upgradeInPlace(u)}
   // opening the tab is a click, so the sign-in window (first time per hour) may open here
   // never pops a Google sign-in by itself: the script link reads without one; the old kind only with a still-valid sign-in
