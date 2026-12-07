@@ -2448,6 +2448,14 @@ document.addEventListener('click',e=>{
   if(b){$('#playMenu').hidden=true;b.dataset.pm=='mo'?startPhone():startRun()}
 });
 $('#playPhone').onclick=()=>{mobOut();mobEdit=!mobEdit;document.body.classList.toggle('mobed',mobEdit);if(view!='build')setView('build');else renderBuild()};
+// long links can't go through prompt() (it cuts them): show them in a box with a copy button
+function linkDialog(url){
+  const d=document.createElement('dialog');d.className='slugdlg';
+  d.innerHTML='<h3>공유 링크</h3><p style="font-size:13px;color:var(--muted);margin:0 0 8px">자동 복사가 막혀 있어 아래에서 복사해 주세요 (길이 '+url.length.toLocaleString()+'자).</p><textarea readonly rows="4"></textarea><div class="sbtns"><button class="btn sm" data-c>복사</button><button class="btn ghost sm" data-x>닫기</button></div>';
+  d.querySelector('textarea').value=url;document.body.append(d);
+  d.querySelector('[data-c]').onclick=async e=>{const ta=d.querySelector('textarea');ta.select();try{await navigator.clipboard.writeText(url)}catch{document.execCommand('copy')}e.target.textContent='복사됨 ✓'};
+  d.querySelector('[data-x]').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();
+}
 $('#share').onclick=async()=>{
   if(form.loginRequired&&!form.gcid){alert('구글 로그인을 쓰려면 먼저 오른쪽 패널에 구글 클라이언트 ID를 입력해 주세요.');return}
   const m=mobQ;mobOut();
@@ -2477,10 +2485,10 @@ $('#share').onclick=async()=>{
     url=base+'#z='+await zip(JSON.stringify(await slimImages(JSON.parse(JSON.stringify(f)))));
     if(url.length>1900000){alert('이 폼은 사진이 많아 링크에 다 담을 수 없습니다 (링크가 잘려 열리지 않습니다).\n먼저 "Sheet 연결"로 구글 시트를 연동한 뒤 "공유 링크 복사"를 누르면 짧은 링크가 만들어집니다.');return}
   }
-  try{await navigator.clipboard.writeText(url);alert('링크가 복사되었습니다.\n링크를 열면 응답자 화면이 바로 시작됩니다.')}catch{prompt('링크 복사:',url)}
+  try{await navigator.clipboard.writeText(url);alert('링크가 복사되었습니다.\n링크를 열면 응답자 화면이 바로 시작됩니다.')}catch{linkDialog(url)}
 };
 if(shared){document.querySelector('header').classList.add('hide');$('#vBuild').classList.add('hide');$('#run').classList.remove('hide');$('#run').innerHTML='<p class="runmsg">불러오는 중…</p>';
-  loadShared().then(f=>{form=normalize(f);startRun()},()=>{$('#run').innerHTML='<p class="runmsg">폼을 불러오지 못했습니다. 링크를 다시 확인해 주세요.</p>'})}
+  loadShared().then(f=>{form=normalize(f);startRun()},()=>{$('#run').innerHTML='<p class="runmsg">폼을 불러오지 못했습니다.<br>'+(/^#[zf]=/.test(H)?'링크가 중간에 잘렸거나 손상되었습니다 (길이 '+H.length.toLocaleString()+'자). 편집 화면에서 "공유 링크 복사"로 새 링크를 만들어 주세요. 구글 시트를 연동하면 짧은 링크가 만들어집니다.':'연동된 구글 시트에서 폼을 받지 못했습니다. 편집 화면의 Sheet 연결에서 승인 상태를 확인한 뒤 "공유 링크 복사"를 다시 눌러 주세요.')+'</p>'}).catch(e=>{$('#run').innerHTML='<p class="runmsg">폼을 여는 중 오류가 났습니다: '+esc(e&&e.message||e)+'</p>'})}
 else{save();setView('home');adminInit()}
 </script>
 </body>
