@@ -1705,9 +1705,10 @@ function colRange(sh,c){var L=sh.getRange(1,c).getA1Notation().replace(/[0-9]/g,
 // column for an answer key: found by its hidden tag (survives renaming/moving the column);
 // else an untagged column with the same title (made before tags existed); else a new column at the end
 var LIVE=null;   // answer keys the form has now (set when the form is saved)
-function takeOver(sh,j){colRange(sh,j+1).getDeveloperMetadata().forEach(function(m){if(m.getKey()=='ff'&&LIVE&&!LIVE[m.getValue()])m.remove()})}
+// several forms may write to one tab: a column can carry tags of many forms, so nothing is removed; it is only 'taken' by this form's own current answers
+function takeOver(){}
 function colOf(sh,key,label,h){
-  var free=function(j){return !colRange(sh,j+1).getDeveloperMetadata().some(function(m){return m.getKey()=='ff'&&(!LIVE||LIVE[m.getValue()])})};
+  var free=function(j){return !colRange(sh,j+1).getDeveloperMetadata().some(function(m){return m.getKey()=='ff'&&LIVE&&LIVE[m.getValue()]})};
   var f=sh.createDeveloperMetadataFinder().withKey('ff').withValue(key).find();
   for(var i=0;i<f.length;i++){var loc=f[i].getLocation();if(loc.getLocationType()==SpreadsheetApp.DeveloperMetadataLocationType.COLUMN){
     var t=loc.getColumn().getColumn();
@@ -1761,6 +1762,7 @@ function doPost(e){
     return ContentService.createTextOutput(JSON.stringify({v:vv,hid:hid})).setMimeType(ContentService.MimeType.JSON);
   }
   var sh=ansSheet(SpreadsheetApp.openById('${id}'));
+  if(d.items){LIVE={};d.items.forEach(function(it){LIVE[String(it[0])]=1})}
   if(d.items){   // keyed answers: each column carries a hidden tag, so its title in row 1 can be renamed freely
     var lock=LockService.getScriptLock();lock.waitLock(20000);
     try{
@@ -1926,7 +1928,7 @@ async function createLink(keepSheet){
       const ep=(dep.entryPoints||[]).find(x=>x.webApp);
       form.webhook=(ep&&ep.webApp.url)||`https://script.google.com/macros/s/${dep.deploymentId}/exec`;
     }
-    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=useKey;form.sv=8;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
+    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=useKey;form.sv=9;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
     if(pid0){say('✓ 연동을 업데이트했습니다. 공유 링크는 그대로이고 승인도 다시 할 필요 없습니다. "공유 링크 복사"를 한 번 눌러 바뀐 질문을 저장해 주세요.');return}
     say(oldId?'✓ 연동을 업데이트했습니다. 아래 "최초 1회 승인하기"를 눌러 승인한 뒤 "공유 링크 복사"를 다시 눌러 주세요. 응답은 기존 시트에 계속 쌓입니다.':'✓ 시트 생성과 연동이 끝났습니다. 아래 "최초 1회 승인하기"를 눌러 권한을 승인하면 응답이 시트에 쌓입니다.');
   }catch(e){say('실패: '+e.message+' — Apps Script API가 꺼져 있다면 script.google.com/home/usersettings 에서 켜 주세요.')}
@@ -2304,7 +2306,7 @@ async function upgradeInPlace(btn){
       {name:'appsscript',type:'JSON',source:JSON.stringify({timeZone:'Asia/Seoul',runtimeVersion:'V8',exceptionLogging:'STACKDRIVER',webapp:{access:'ANYONE_ANONYMOUS',executeAs:'USER_DEPLOYING'}})}]});
     const ver=await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/versions`,'POST',{description:'FormFlow 응답 보기'});
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/deployments/${dep}`,'PUT',{deploymentConfig:{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'}});
-    form.scriptId=pid;form.sv=8;save();gsRows=null;
+    form.scriptId=pid;form.sv=9;save();gsRows=null;
     toast('연동 스크립트를 업데이트했습니다');renderResults();
   }catch(e){alert('업데이트 실패: '+e.message);btn.disabled=false;btn.textContent=txt}
 }
@@ -2312,7 +2314,7 @@ function renderSheetResults(){
   const g=gsRows&&gsRows.fid==form.id?gsRows:null,V=g&&gsVis(g);
   $('#vResults').innerHTML=`<h2>${esc(form.title)} — 응답${V?' '+V.rows.length+'건':''}</h2>
   <p style="color:var(--muted);margin-top:0">연동된 구글 시트의 접수 내역입니다 (휴대폰·PC 모두, 최신순, 시트에서 숨긴 열 제외). 이 화면을 열어 두면 30초마다 자동으로 갱신됩니다.</p>
-  ${(form.sv||0)>=8?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
+  ${(form.sv||0)>=9?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결 · 여러 폼이 한 탭을 같이 쓰기). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="xlsx">엑셀(.xlsx) 내보내기</button><button class="btn ghost sm" id="csv">CSV</button><button class="btn ghost sm" id="gsLoad">${g?'↻ 새로고침':'구글 로그인해서 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
   ${!g?'':V.rows.length?`<div style="overflow:auto;margin-top:16px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.rows.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div>`:'<p style="color:var(--muted);margin-top:16px">아직 접수된 응답이 없습니다.</p>'}`;
   $('#gsLoad').onclick=()=>loadSheetRows();
@@ -2470,7 +2472,11 @@ $('#share').onclick=async()=>{
       openSheet();return;
     }finally{btn.disabled=false;btn.textContent=txt}
     url=base+'#s='+dep[1];
-  }else url=base+'#z='+await zip(JSON.stringify(f));
+  }else{
+    // no sheet link: the whole form travels inside the link, so photos are shrunk like the sheet copy; past ~1.9MB browsers cut the link off
+    url=base+'#z='+await zip(JSON.stringify(await slimImages(JSON.parse(JSON.stringify(f)))));
+    if(url.length>1900000){alert('이 폼은 사진이 많아 링크에 다 담을 수 없습니다 (링크가 잘려 열리지 않습니다).\n먼저 "Sheet 연결"로 구글 시트를 연동한 뒤 "공유 링크 복사"를 누르면 짧은 링크가 만들어집니다.');return}
+  }
   try{await navigator.clipboard.writeText(url);alert('링크가 복사되었습니다.\n링크를 열면 응답자 화면이 바로 시작됩니다.')}catch{prompt('링크 복사:',url)}
 };
 if(shared){document.querySelector('header').classList.add('hide');$('#vBuild').classList.add('hide');$('#run').classList.remove('hide');$('#run').innerHTML='<p class="runmsg">불러오는 중…</p>';
