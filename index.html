@@ -1847,7 +1847,10 @@ let autoMapped=[];
 function autoMapCols(heads){
   form.colNames=form.colNames||{};colNamesFromOtherForms();
   const norm=x=>String(x||'').replace(/^\s*\d+[\.)]\s*/,'').replace(/[\s\/·.,()\[\]※*?!~:-]/g,'');
-  const hs=heads.filter(Boolean).map(String),used=new Set(Object.values(form.colNames));let n=0;
+  const hs=heads.filter(Boolean).map(String);
+  // a chosen column title that the sheet doesn't have (deleted / renamed column) would only make a new column: choose again
+  sheetCols(form.qs,true).forEach(([k])=>{if(form.colNames[k]&&!hs.includes(form.colNames[k]))delete form.colNames[k]});
+  const used=new Set(Object.values(form.colNames));let n=0;
   sheetCols(form.qs,true).forEach(([k,l])=>{
     if(/\((주관식|체크)/.test(l)||form.colNames[k]||hs.includes(l))return;
     // score = share of the column title's letter pairs found in the question (whole title inside = 1); at least half must match
