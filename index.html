@@ -745,7 +745,7 @@ function renderNav(){
 /* ---------- page copy / paste (page list: click a selected page again -> 복사, right-click -> 붙여넣기) ---------- */
 let qcopyOn=false,pageClip=null;
 function pageCopy(q){
-  mobOut();pageClip=JSON.parse(JSON.stringify(q));
+  mobOut();pageClip=JSON.parse(JSON.stringify(q));pageClip._cols=Object.fromEntries(Object.entries(form.colNames||{}).filter(([k])=>k.split('#')[0]===q.id));
   try{localStorage.ff_clip=JSON.stringify(pageClip)}catch{}   // also works in another form / tab (if it fits)
   toast('페이지를 복사했습니다. 페이지 목록에서 우클릭 → 붙여넣기');
 }
@@ -759,6 +759,8 @@ function pageClone(src){
   if(q.mo){['b','t','i','nl','bz','tz'].forEach(k=>q.mo[k]=rk(q.mo[k]));if(q.mo.src){q.mo.src.b=rk(q.mo.src.b);q.mo.src.t=rk(q.mo.src.t)}}
   q.jumps=Object.fromEntries(Object.entries(rk(q.jumps)||{}).filter(([,v])=>form.qs.some(x=>x.id==v)));
   q.fx=null;q.fy=null;
+  if(src._cols){form.colNames=form.colNames||{};Object.entries(src._cols).forEach(([k,v])=>{const [a,b]=k.split('#');const nk=(a===src.id?q.id:a)+(b!=null?'#'+(map[b]||b):'');if(!form.colNames[nk])form.colNames[nk]=v})}
+  delete q._cols;
   // a second 시작 화면 becomes an 안내문 page: keep its start button as a button line (with its phone size/position)
   if(q.type=='welcome'&&form.qs.some(x=>x.type=='welcome')){
     q.type='statement';const nb={id:uid(),kind:'button',low:true,text:q.btn||'시작하기',html:''};q.blocks=[...(q.blocks||[]),nb];
@@ -1679,17 +1681,19 @@ function heads(sh){var lc=sh.getLastColumn();return lc?sh.getRange(1,1,1,lc).get
 function colRange(sh,c){var L=sh.getRange(1,c).getA1Notation().replace(/[0-9]/g,'');return sh.getRange(L+':'+L)}
 // column for an answer key: found by its hidden tag (survives renaming/moving the column);
 // else an untagged column with the same title (made before tags existed); else a new column at the end
+var LIVE=null;   // answer keys the form has now (set when the form is saved)
+function takeOver(sh,j){colRange(sh,j+1).getDeveloperMetadata().forEach(function(m){if(m.getKey()=='ff'&&LIVE&&!LIVE[m.getValue()])m.remove()})}
 function colOf(sh,key,label,h){
-  var free=function(j){return !colRange(sh,j+1).getDeveloperMetadata().some(function(m){return m.getKey()=='ff'})};
+  var free=function(j){return !colRange(sh,j+1).getDeveloperMetadata().some(function(m){return m.getKey()=='ff'&&(!LIVE||LIVE[m.getValue()])})};
   var f=sh.createDeveloperMetadataFinder().withKey('ff').withValue(key).find();
   for(var i=0;i<f.length;i++){var loc=f[i].getLocation();if(loc.getLocationType()==SpreadsheetApp.DeveloperMetadataLocationType.COLUMN){
     var t=loc.getColumn().getColumn();
     // the app now points this answer at another existing column (by its title): move the tag there; a title the user merely edited keeps its column
-    if(String(h[t-1])!==label)for(var k=0;k<h.length;k++)if(String(h[k])===label&&free(k)){f[i].remove();colRange(sh,k+1).addDeveloperMetadata('ff',key);return k+1}
+    if(String(h[t-1])!==label)for(var k=0;k<h.length;k++)if(String(h[k])===label&&free(k)){f[i].remove();takeOver(sh,k);colRange(sh,k+1).addDeveloperMetadata('ff',key);return k+1}
     return t;
   }}
   var c=0;
-  for(var j=0;j<h.length;j++)if(String(h[j])===label&&free(j)){c=j+1;break}
+  for(var j=0;j<h.length;j++)if(String(h[j])===label&&free(j)){c=j+1;takeOver(sh,j);break}
   if(!c){c=Math.max(sh.getLastColumn(),h.length)+1;if(c>sh.getMaxColumns())sh.insertColumnsAfter(sh.getMaxColumns(),c-sh.getMaxColumns());sh.getRange(1,c).setValue(label);h[c-1]=label}
   colRange(sh,c).addDeveloperMetadata('ff',key);
   return c;
@@ -1715,7 +1719,7 @@ function doPost(e){
     for(var i=0;i<j.length;i+=40000)rows.push([j.slice(i,i+40000)]);
     fs.getRange(1,1,rows.length,1).setNumberFormat('@').setValues(rows);toCache(j);
     var sh0=ansSheet(ss);
-    if(d.keys){var h0=heads(sh0);d.keys.forEach(function(p){colOf(sh0,String(p[0]),String(p[1]),h0)})}
+    if(d.keys){LIVE={};d.keys.forEach(function(p){LIVE[String(p[0])]=1});var h0=heads(sh0);d.keys.forEach(function(p){colOf(sh0,String(p[0]),String(p[1]),h0)})}
     else{var lc=sh0.getLastColumn(),hd=lc?sh0.getRange(1,1,1,lc).getValues()[0]:[];
       (d.cols||[]).forEach(function(c){c=String(c);if(hd.indexOf(c)<0){hd.push(c);sh0.getRange(1,hd.length).setValue(c)}});}
     return ContentService.createTextOutput('ok');
@@ -1759,7 +1763,7 @@ function doPost(e){
   sh.appendRow(row);
   return ContentService.createTextOutput('ok');
 }`;
-const GSCOPE='https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/script.projects https://www.googleapis.com/auth/script.deployments';
+const GSCOPE='https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/script.projects https://www.googleapis.com/auth/script.deployments https://www.googleapis.com/auth/drive.metadata.readonly';
 const loadGIS=()=>new Promise((ok,no)=>{
   if(window.google&&google.accounts&&google.accounts.oauth2)return ok();
   const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';
@@ -1803,8 +1807,16 @@ async function checkHook(){
 // coming back from the approval tab re-checks by itself
 addEventListener('focus',()=>{if($('#sheetGuide').open&&form.webhook&&form.sheetUrl)checkHook()});
 document.addEventListener('click',e=>{if(e.target.id=='gsRecheck'){e.preventDefault();checkHook()}});
+function colNamesFromOtherForms(){
+  const known={};
+  allForms().forEach(o=>{if(o===form||!o.colNames)return;sheetCols(o.qs,true).forEach(([k,l])=>{if(o.colNames[k]&&!known[l])known[l]=o.colNames[k]})});
+  let n=0;form.colNames=form.colNames||{};
+  sheetCols(form.qs,true).forEach(([k,l])=>{if(!form.colNames[k]&&known[l]){form.colNames[k]=known[l];n++}});
+  if(n)save();return n;
+}
 function renderColMap(linked){
   $('#gsColsBox').hidden=!linked;if(!linked)return;
+  colNamesFromOtherForms();
   const m=form.colNames||{};
   $('#gsCols').innerHTML=sheetCols(form.qs,true).map(([k,l])=>`<span title="${esc(l)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center">${esc(l)}</span><input list="gsHeads" data-colk="${esc(k)}" value="${esc(m[k]||'')}" placeholder="${esc(l)}" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px">`).join('');
   // suggest the titles already in the sheet (newer scripts answer ?heads=1)
@@ -1842,7 +1854,11 @@ async function createLink(keepSheet){
     say('구글 로그인 중…');await loadGIS();const tok=await gToken(cid);
     // script first: if Apps Script API is off we fail before leaving an empty sheet in Drive
     say('① 응답 수집 스크립트를 만드는 중…');
-    const pr=await gapi(tok,'https://script.googleapis.com/v1/projects','POST',{title:'FormFlow 연동 - '+form.title});
+    // same sheet kept: update the script already serving this link (same deployment = same share link, same key)
+    const dep0=keepSheet&&form.wkey&&((form.webhook||'').match(/\/s\/([\w-]+)\/exec$/)||[])[1];
+    const pid0=dep0?await findScriptPid(tok,dep0).catch(()=>''):'';
+    const pr=pid0?{scriptId:pid0}:await gapi(tok,'https://script.googleapis.com/v1/projects','POST',{title:'FormFlow 연동 - '+form.title});
+    const useKey=pid0?form.wkey:key;
     let sh={spreadsheetId:oldId,spreadsheetUrl:form.sheetUrl},tab=keepSheet?(form.sheetTab||''):'';
     const exId=!keepSheet&&(gsMode()=='exist'||gsMode()=='tab')&&(($('#gsExisting').value||'').match(/\/spreadsheets\/d\/([\w-]+)/)||[])[1];
     if(exId&&gsMode()=='tab'){
@@ -1877,14 +1893,18 @@ async function createLink(keepSheet){
     await gapi(tok,vurl+cell('A1')+'?valueInputOption=RAW','PUT',{values:[[...old,...sheetKeys().filter(([k,t])=>!tagged.has(k)&&!old.includes(t)).map(c=>c[1])]]});
     say('③ 스크립트를 시트에 연결하는 중…');
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pr.scriptId}/content`,'PUT',{files:[
-      {name:'Code',type:'SERVER_JS',source:gsCode(sh.spreadsheetId,key,tab)},
+      {name:'Code',type:'SERVER_JS',source:gsCode(sh.spreadsheetId,useKey,tab)},
       {name:'appsscript',type:'JSON',source:JSON.stringify({timeZone:'Asia/Seoul',runtimeVersion:'V8',exceptionLogging:'STACKDRIVER',webapp:{access:'ANYONE_ANONYMOUS',executeAs:'USER_DEPLOYING'}})}]});
     say('④ 배포하는 중…');
     const ver=await gapi(tok,`https://script.googleapis.com/v1/projects/${pr.scriptId}/versions`,'POST',{description:'FormFlow'});
-    const dep=await gapi(tok,`https://script.googleapis.com/v1/projects/${pr.scriptId}/deployments`,'POST',{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'});
-    const ep=(dep.entryPoints||[]).find(x=>x.webApp);
-    form.webhook=(ep&&ep.webApp.url)||`https://script.google.com/macros/s/${dep.deploymentId}/exec`;
-    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=key;form.sv=7;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
+    if(pid0)await gapi(tok,`https://script.googleapis.com/v1/projects/${pid0}/deployments/${dep0}`,'PUT',{deploymentConfig:{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'}});
+    else{
+      const dep=await gapi(tok,`https://script.googleapis.com/v1/projects/${pr.scriptId}/deployments`,'POST',{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'});
+      const ep=(dep.entryPoints||[]).find(x=>x.webApp);
+      form.webhook=(ep&&ep.webApp.url)||`https://script.google.com/macros/s/${dep.deploymentId}/exec`;
+    }
+    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=useKey;form.sv=8;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
+    if(pid0){say('✓ 연동을 업데이트했습니다. 공유 링크는 그대로이고 승인도 다시 할 필요 없습니다. "공유 링크 복사"를 한 번 눌러 바뀐 질문을 저장해 주세요.');return}
     say(oldId?'✓ 연동을 업데이트했습니다. 아래 "최초 1회 승인하기"를 눌러 승인한 뒤 "공유 링크 복사"를 다시 눌러 주세요. 응답은 기존 시트에 계속 쌓입니다.':'✓ 시트 생성과 연동이 끝났습니다. 아래 "최초 1회 승인하기"를 눌러 권한을 승인하면 응답이 시트에 쌓입니다.');
   }catch(e){say('실패: '+e.message+' — Apps Script API가 꺼져 있다면 script.google.com/home/usersettings 에서 켜 주세요.')}
   finally{btn.disabled=false}
@@ -2235,37 +2255,37 @@ async function loadSheetRows(quiet){
 setInterval(()=>{if(view=='results'&&form.sheetUrl)loadSheetRows(true)},30000);   // new answers show up on their own
 const gsVis=g=>{const v=g.v,cols=(v[0]||[]).map((_,i)=>i).filter(i=>!g.hid[i]);
   return {cols,head:cols.map(i=>v[0][i]),rows:v.map((r,i)=>({r,i})).slice(1).filter(x=>x.r.some(c=>String(c).trim())).reverse()}};
+async function findScriptPid(tok,dep){
+  if(form.scriptId)return form.scriptId;
+  const q=encodeURIComponent("mimeType='application/vnd.google-apps.script' and trashed=false and name contains 'FormFlow'");
+  const fl=(await gapi(tok,'https://www.googleapis.com/drive/v3/files?pageSize=100&fields=files(id,name)&q='+q,'GET')).files||[];
+  for(const x of fl){try{const ds=(await gapi(tok,`https://script.googleapis.com/v1/projects/${x.id}/deployments`,'GET')).deployments||[];if(ds.some(d=>d.deploymentId==dep))return x.id}catch{}}
+  return '';
+}
 async function upgradeInPlace(btn){
   const dep=((form.webhook||'').match(/\/s\/([\w-]+)\/exec$/)||[])[1],sid=((form.sheetUrl||'').match(/\/spreadsheets\/d\/([\w-]+)/)||[])[1];
   if(!dep||!sid||!form.wkey){alert('Sheet 연결 창에서 연동을 먼저 확인해 주세요.');return}
   const txt=btn.textContent;btn.disabled=true;btn.textContent='업데이트 중…';
   try{
     await loadGIS();
-    const tok=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:savedCid()||form.gcid,scope:GSCOPE+' https://www.googleapis.com/auth/drive.metadata.readonly',
+    const tok=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:savedCid()||form.gcid,scope:GSCOPE,
       callback:r=>r.access_token?ok(r.access_token):no(new Error(r.error_description||r.error||'로그인 실패')),
       error_callback:e=>no(new Error(e&&e.type=='popup_closed'?'로그인 창이 닫혔습니다':'로그인 실패 (팝업 차단을 확인하세요)'))}).requestAccessToken());
-    // which script project serves this link: the remembered one, else the FormFlow project whose deployments include it
-    let pid=form.scriptId||'';
-    if(!pid){
-      const q=encodeURIComponent("mimeType='application/vnd.google-apps.script' and trashed=false and name contains 'FormFlow'");
-      const fl=(await gapi(tok,'https://www.googleapis.com/drive/v3/files?pageSize=100&fields=files(id,name)&q='+q,'GET')).files||[];
-      for(const x of fl){try{const ds=(await gapi(tok,`https://script.googleapis.com/v1/projects/${x.id}/deployments`,'GET')).deployments||[];if(ds.some(d=>d.deploymentId==dep)){pid=x.id;break}}catch{}}
-      if(!pid)throw new Error('이 링크의 연동 스크립트를 찾지 못했습니다');
-    }
+    const pid=await findScriptPid(tok,dep);if(!pid)throw new Error('이 링크의 연동 스크립트를 찾지 못했습니다');
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/content`,'PUT',{files:[
       {name:'Code',type:'SERVER_JS',source:gsCode(sid,form.wkey,form.sheetTab||'')},
       {name:'appsscript',type:'JSON',source:JSON.stringify({timeZone:'Asia/Seoul',runtimeVersion:'V8',exceptionLogging:'STACKDRIVER',webapp:{access:'ANYONE_ANONYMOUS',executeAs:'USER_DEPLOYING'}})}]});
     const ver=await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/versions`,'POST',{description:'FormFlow 응답 보기'});
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/deployments/${dep}`,'PUT',{deploymentConfig:{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'}});
-    form.scriptId=pid;form.sv=7;save();gsRows=null;
-    toast('업데이트했습니다. 이제 로그인 없이 응답이 보입니다');renderResults();
+    form.scriptId=pid;form.sv=8;save();gsRows=null;
+    toast('연동 스크립트를 업데이트했습니다');renderResults();
   }catch(e){alert('업데이트 실패: '+e.message);btn.disabled=false;btn.textContent=txt}
 }
 function renderSheetResults(){
   const g=gsRows&&gsRows.fid==form.id?gsRows:null,V=g&&gsVis(g);
   $('#vResults').innerHTML=`<h2>${esc(form.title)} — 응답${V?' '+V.rows.length+'건':''}</h2>
   <p style="color:var(--muted);margin-top:0">연동된 구글 시트의 접수 내역입니다 (휴대폰·PC 모두, 최신순, 시트에서 숨긴 열 제외). 이 화면을 열어 두면 30초마다 자동으로 갱신됩니다.</p>
-  ${viaScript()?'':`<div class="gsupg">응답을 볼 때마다 구글 로그인이 필요한 연동 방식입니다. <b>아래 버튼을 한 번만 누르면</b> 이후로는 로그인 없이 바로 보입니다 (공유 링크·시트는 그대로). <button class="btn sm" id="gsUpg">로그인 없이 보기로 업데이트</button></div>`}
+  ${(form.sv||0)>=8?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="xlsx">엑셀(.xlsx) 내보내기</button><button class="btn ghost sm" id="csv">CSV</button><button class="btn ghost sm" id="gsLoad">${g?'↻ 새로고침':'구글 로그인해서 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
   ${!g?'':V.rows.length?`<div style="overflow:auto;margin-top:16px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.rows.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div>`:'<p style="color:var(--muted);margin-top:16px">아직 접수된 응답이 없습니다.</p>'}`;
   $('#gsLoad').onclick=()=>loadSheetRows();
