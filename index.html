@@ -2199,6 +2199,8 @@ function sheetCols(qs,raw){
     // a page with several answer boxes: each box is titled by the line written just above it (e.g. "1) 주문자 이름을 입력해 주세요")
     else boxes.forEach((x,j)=>{
       let lead='';if(boxes.length>1||/\(\d+번\)$/.test(b))for(let i=q.blocks.indexOf(x)-1;i>=0;i--){const p=q.blocks[i];if(p.kind=='answer')break;if((p.kind=='text'||p.kind=='check')&&String(p.text||'').trim()){lead=String(p.text).replace(/\s+/g,' ').trim().slice(0,100);break}}
+      // no line above it: the box's own hint text (e.g. "수령자명을 입력해 주세요") names it
+      if(!lead&&(boxes.length>1||/\(\d+번\)$/.test(b))&&String(x.text||'').trim())lead=String(x.text).replace(/\s+/g,' ').trim().slice(0,100);
       let l=lead||(b+(j?' (답변 '+(j+1)+')':''));if(out.some(o=>o[1]==l))l+=' ('+(j+1)+')';
       out.push([j?q.id+'#'+x.id:q.id,l]);
     });
@@ -2528,7 +2530,7 @@ $('#playPhone').onclick=()=>{mobOut();mobEdit=!mobEdit;document.body.classList.t
 // (the sheet's own columns come before ones the app added at the far right).
 function suggestMap(hs,rows){
   // same meaning, different words (상품=제품, 주문자 이름=주문자명, 구매하신 플랫폼=구매처)
-  const SYN=[[/상품/g,'제품'],[/이름/g,'명'],[/구매하신\s*플랫폼|구매\s*플랫폼|플랫폼/g,'구매처']];
+  const SYN=[[/수령인/g,'수령자'],[/상품/g,'제품'],[/이름/g,'명'],[/구매하신\s*플랫폼|구매\s*플랫폼|플랫폼/g,'구매처']];
   const N=x=>SYN.reduce((t,[r,v])=>t.replace(r,v),String(x||'')).replace(/[\s\/·.,()\[\]※*?!~:\-"']/g,'');
   const core=l=>String(l).replace(/^\s*\d+[.)]\s*/,'').replace(/\(주관식[^)]*\)|\(체크\)/g,'').replace(/\s*(을|를|이|가)?\s*(입력|선택|기재|확인|작성)\S*\s*(해\s*)?(주세요|주십시오|바랍니다)?.*$/,'');
   const stop=/^(여부|경우|및|혹은|다른|있는|원하시는)$/;
@@ -2544,7 +2546,7 @@ function suggestMap(hs,rows){
   for(;;){
     let best=null;
     qs.forEach(q=>{if(out[q.k])return;const av=q.sc.filter(x=>!taken.has(x.c.h));if(!av.length)return;
-      const top=av[0],near=av.filter(x=>top.s>=1?x.s>=1:top.s-x.s<0.1).sort((a,b)=>a.c.i-b.c.i)[0],gap=top.s-(av[1]?av[1].s:0);
+      const top=av[0],near=top.s>=1?av.filter(x=>x.s>=1).sort((a,b)=>b.c.n.length-a.c.n.length)[0]:av.filter(x=>top.s-x.s<0.1).sort((a,b)=>a.c.i-b.c.i)[0],gap=top.s-(av[1]?av[1].s:0);
       const cand={k:q.k,h:near.c.h,s:top.s,gap};if(!best||cand.s>best.s+1e-9||(Math.abs(cand.s-best.s)<1e-9&&cand.gap>best.gap))best=cand});
     if(!best)break;out[best.k]=best.h;taken.add(best.h);
   }
