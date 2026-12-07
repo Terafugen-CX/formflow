@@ -1694,7 +1694,7 @@ document.addEventListener('click',e=>{
 });
 
 /* ---------- one-click Google Sheet + collector script (Google OAuth) ---------- */
-const gsCode=(id,key,tab)=>`var KEY='${key}',TAB=${JSON.stringify(tab||'')};
+const gsCode=(id,key,tab,fid)=>`var KEY='${key}',TAB=${JSON.stringify(tab||'')},FID=${JSON.stringify(fid||'')};
 // answers go to the form's own tab when linked into an existing spreadsheet, else the first tab
 function ansSheet(ss){return (TAB&&ss.getSheetByName(TAB))||ss.getSheets()[0]}
 // the saved form, split into 30k-character pieces in the script cache (6 h, refreshed on every save and on a miss)
@@ -1759,7 +1759,9 @@ function doPost(e){
         return ContentService.createTextOutput('notfound')}finally{lk.releaseLock()}
     }
     var hid=[];for(var c=1;c<=lc;c++)hid.push(s2.isColumnHiddenByUser(c));
-    return ContentService.createTextOutput(JSON.stringify({v:vv,hid:hid})).setMimeType(ContentService.MimeType.JSON);
+    var mine=[],tagged=[];
+    s2.createDeveloperMetadataFinder().withKey('ffrow').find().forEach(function(m){var r=m.getLocation().getRow().getRow();tagged.push(r);if(m.getValue()===FID)mine.push(r)});
+    return ContentService.createTextOutput(JSON.stringify({v:vv,hid:hid,mine:mine,tagged:tagged})).setMimeType(ContentService.MimeType.JSON);
   }
   var sh=ansSheet(SpreadsheetApp.openById('${id}'));
   if(d.items){LIVE={};d.items.forEach(function(it){LIVE[String(it[0])]=1})}
@@ -1772,6 +1774,7 @@ function doPost(e){
       var n=Math.max(sh.getLastColumn(),1),row=[];
       for(var c=1;c<=n;c++)row.push(cells[c]===undefined?'':cells[c]);
       sh.appendRow(row);
+      if(FID){var nr=sh.getLastRow();sh.getRange(nr+':'+nr).addDeveloperMetadata('ffrow',FID)}   // which form this row came from
     }finally{lock.releaseLock()}
     return ContentService.createTextOutput('ok');
   }
@@ -1846,10 +1849,10 @@ function autoMapCols(heads){
   const norm=x=>String(x||'').replace(/^\s*\d+[\.)]\s*/,'').replace(/[\s\/·.,()\[\]※*?!~:-]/g,'');
   const hs=heads.filter(Boolean).map(String),used=new Set(Object.values(form.colNames));let n=0;
   sheetCols(form.qs,true).forEach(([k,l])=>{
-    if(k.includes('#')||form.colNames[k]||hs.includes(l))return;
+    if(/\((주관식|체크)/.test(l)||form.colNames[k]||hs.includes(l))return;
     // score = share of the column title's letter pairs found in the question (whole title inside = 1); at least half must match
     const nl=norm(l),bg=x=>{const o=[];for(let i=0;i<x.length-1;i++)o.push(x.slice(i,i+2));return o};let best='',bs=0;
-    hs.forEach(h=>{const nh=norm(h);if(nh.length<2||used.has(h))return;const b=bg(nh),sc=nl.includes(nh)?1:b.filter(x=>nl.includes(x)).length/b.length;if(sc>bs||(sc==bs&&h.length>best.length)){bs=sc;best=h}});
+    hs.forEach(h=>{const nh=norm(h);if(nh.length<2||used.has(h))return;const b=bg(nh),ws=h.split(/[\s/·,()]+/).filter(x=>x.length>=2&&!/^(여부|경우|및|혹은)$/.test(x)).map(norm),sc=nl.includes(nh)?1:ws.length&&ws.every(x=>nl.includes(x))?0.9:b.filter(x=>nl.includes(x)).length/b.length;if(sc>bs||(sc==bs&&h.length>best.length)){bs=sc;best=h}});
     if(best&&bs>=0.5){form.colNames[k]=best;used.add(best);n++;autoMapped.push(l+' → '+best)}
   });
   if(n)save();return n;
@@ -1933,7 +1936,7 @@ async function createLink(keepSheet){
     await gapi(tok,vurl+cell('A1')+'?valueInputOption=RAW','PUT',{values:[[...old,...sheetKeys().filter(([k,t])=>!tagged.has(k)&&!old.includes(t)).map(c=>c[1])]]});
     say('③ 스크립트를 시트에 연결하는 중…');
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pr.scriptId}/content`,'PUT',{files:[
-      {name:'Code',type:'SERVER_JS',source:gsCode(sh.spreadsheetId,useKey,tab)},
+      {name:'Code',type:'SERVER_JS',source:gsCode(sh.spreadsheetId,useKey,tab,form.id)},
       {name:'appsscript',type:'JSON',source:JSON.stringify({timeZone:'Asia/Seoul',runtimeVersion:'V8',exceptionLogging:'STACKDRIVER',webapp:{access:'ANYONE_ANONYMOUS',executeAs:'USER_DEPLOYING'}})}]});
     say('④ 배포하는 중…');
     const ver=await gapi(tok,`https://script.googleapis.com/v1/projects/${pr.scriptId}/versions`,'POST',{description:'FormFlow'});
@@ -1943,7 +1946,7 @@ async function createLink(keepSheet){
       const ep=(dep.entryPoints||[]).find(x=>x.webApp);
       form.webhook=(ep&&ep.webApp.url)||`https://script.google.com/macros/s/${dep.deploymentId}/exec`;
     }
-    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=useKey;form.sv=9;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
+    form.sheetUrl=sh.spreadsheetUrl;form.sheetTab=tab;form.wkey=useKey;form.sv=10;form.scriptId=pr.scriptId;save();renderBuild();showSheetState();
     if(pid0){say('✓ 연동을 업데이트했습니다. 공유 링크는 그대로이고 승인도 다시 할 필요 없습니다. "공유 링크 복사"를 한 번 눌러 바뀐 질문을 저장해 주세요.');return}
     say(oldId?'✓ 연동을 업데이트했습니다. 아래 "최초 1회 승인하기"를 눌러 승인한 뒤 "공유 링크 복사"를 다시 눌러 주세요. 응답은 기존 시트에 계속 쌓입니다.':'✓ 시트 생성과 연동이 끝났습니다. 아래 "최초 1회 승인하기"를 눌러 권한을 승인하면 응답이 시트에 쌓입니다.');
   }catch(e){say('실패: '+e.message+' — Apps Script API가 꺼져 있다면 script.google.com/home/usersettings 에서 켜 주세요.')}
@@ -2173,7 +2176,12 @@ function sheetCols(qs,raw){
     const b=base(q);
     const boxes=(q.blocks||[]).filter(x=>x.kind=='answer');
     if(q.type=='mc'||q.type=='scale'){out.push([q.id,b]);boxes.forEach((x,j)=>out.push([q.id+'#'+x.id,b+' (주관식'+(boxes.length>1?' '+(j+1):'')+')']))}
-    else boxes.forEach((x,j)=>out.push([j?q.id+'#'+x.id:q.id,b+(j?' (답변 '+(j+1)+')':'')]));
+    // a page with several answer boxes: each box is titled by the line written just above it (e.g. "1) 주문자 이름을 입력해 주세요")
+    else boxes.forEach((x,j)=>{
+      let lead='';if(boxes.length>1)for(let i=q.blocks.indexOf(x)-1;i>=0;i--){const p=q.blocks[i];if(p.kind=='answer')break;if((p.kind=='text'||p.kind=='check')&&String(p.text||'').trim()){lead=String(p.text).replace(/\s+/g,' ').trim().slice(0,100);break}}
+      let l=lead||(b+(j?' (답변 '+(j+1)+')':''));if(out.some(o=>o[1]==l))l+=' ('+(j+1)+')';
+      out.push([j?q.id+'#'+x.id:q.id,l]);
+    });
     if((q.blocks||[]).some(x=>x.kind=='check'))out.push([q.id+'#chk',b+' (체크)']);
   });
   const m=form.colNames||{};
@@ -2282,7 +2290,7 @@ const viaScript=()=>!!(form.webhook&&form.wkey&&(form.sv||0)>=7);
 async function scriptPost(body){const r=await fetch(form.webhook,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({...body,key:form.wkey})});return r.text()}
 async function scriptRead(){
   const t=await scriptPost({rows:1});let j;try{j=JSON.parse(t)}catch{throw new Error(t=='denied'?'연동 키가 맞지 않습니다':'시트 응답을 읽지 못했습니다')}
-  return {fid:form.id,src:'script',v:j.v||[],hid:j.hid||[],at:Date.now()};
+  return {fid:form.id,src:'script',v:j.v||[],hid:j.hid||[],mine:j.mine,tagged:j.tagged,at:Date.now()};
 }
 // quiet: background refresh, never opens a Google sign-in window
 async function loadSheetRows(quiet){
@@ -2298,7 +2306,10 @@ async function loadSheetRows(quiet){
 }
 setInterval(()=>{if(view=='results'&&form.sheetUrl)loadSheetRows(true)},30000);   // new answers show up on their own
 const gsVis=g=>{const v=g.v,cols=(v[0]||[]).map((_,i)=>i).filter(i=>!g.hid[i]);
-  return {cols,head:cols.map(i=>v[0][i]),rows:v.map((r,i)=>({r,i})).slice(1).filter(x=>x.r.some(c=>String(c).trim())).reverse()}};
+  const all=v.map((r,i)=>({r,i})).slice(1).filter(x=>x.r.some(c=>String(c).trim())).reverse();
+  if(!Array.isArray(g.mine))return {cols,head:cols.map(i=>v[0][i]),rows:all,old:[]};   // older script: no row tags yet
+  const mine=new Set(g.mine),tagged=new Set(g.tagged||[]);   // sheet row number = index + 1
+  return {cols,head:cols.map(i=>v[0][i]),rows:all.filter(x=>mine.has(x.i+1)),old:all.filter(x=>!tagged.has(x.i+1))}};
 async function findScriptPid(tok,dep){
   if(form.scriptId)return form.scriptId;
   const q=encodeURIComponent("mimeType='application/vnd.google-apps.script' and trashed=false and name contains 'FormFlow'");
@@ -2317,11 +2328,11 @@ async function upgradeInPlace(btn){
       error_callback:e=>no(new Error(e&&e.type=='popup_closed'?'로그인 창이 닫혔습니다':'로그인 실패 (팝업 차단을 확인하세요)'))}).requestAccessToken());
     const pid=await findScriptPid(tok,dep);if(!pid)throw new Error('이 링크의 연동 스크립트를 찾지 못했습니다');
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/content`,'PUT',{files:[
-      {name:'Code',type:'SERVER_JS',source:gsCode(sid,form.wkey,form.sheetTab||'')},
+      {name:'Code',type:'SERVER_JS',source:gsCode(sid,form.wkey,form.sheetTab||'',form.id)},
       {name:'appsscript',type:'JSON',source:JSON.stringify({timeZone:'Asia/Seoul',runtimeVersion:'V8',exceptionLogging:'STACKDRIVER',webapp:{access:'ANYONE_ANONYMOUS',executeAs:'USER_DEPLOYING'}})}]});
     const ver=await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/versions`,'POST',{description:'FormFlow 응답 보기'});
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/deployments/${dep}`,'PUT',{deploymentConfig:{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'}});
-    form.scriptId=pid;form.sv=9;save();gsRows=null;
+    form.scriptId=pid;form.sv=10;save();gsRows=null;
     toast('연동 스크립트를 업데이트했습니다');renderResults();
   }catch(e){alert('업데이트 실패: '+e.message);btn.disabled=false;btn.textContent=txt}
 }
@@ -2329,9 +2340,10 @@ function renderSheetResults(){
   const g=gsRows&&gsRows.fid==form.id?gsRows:null,V=g&&gsVis(g);
   $('#vResults').innerHTML=`<h2>${esc(form.title)} — 응답${V?' '+V.rows.length+'건':''}</h2>
   <p style="color:var(--muted);margin-top:0">연동된 구글 시트의 접수 내역입니다 (휴대폰·PC 모두, 최신순, 시트에서 숨긴 열 제외). 이 화면을 열어 두면 30초마다 자동으로 갱신됩니다.</p>
-  ${(form.sv||0)>=9?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결 · 여러 폼이 한 탭을 같이 쓰기). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
+  ${(form.sv||0)>=10?'':`<div class="gsupg">시트 연동 스크립트 업데이트가 있습니다 (로그인 없이 응답 보기 · 바뀐 질문을 기존 시트 열에 연결 · 여러 폼이 한 탭을 같이 쓰기 · 이 폼의 응답만 보기). <b>한 번만 누르면 됩니다</b> — 공유 링크와 시트는 그대로입니다. <button class="btn sm" id="gsUpg">연동 스크립트 업데이트</button></div>`}
   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn sm" id="xlsx">엑셀(.xlsx) 내보내기</button><button class="btn ghost sm" id="csv">CSV</button><button class="btn ghost sm" id="gsLoad">${g?'↻ 새로고침':'구글 로그인해서 불러오기'}</button><a class="btn ghost sm" href="${esc(form.sheetUrl)}" target="_blank" rel="noopener">시트 열기</a><span id="gsMsg" style="font-size:12px;color:var(--muted)"></span></div>
-  ${!g?'':V.rows.length?`<div style="overflow:auto;margin-top:16px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.rows.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div>`:'<p style="color:var(--muted);margin-top:16px">아직 접수된 응답이 없습니다.</p>'}`;
+  ${!g?'':V.rows.length?`<div style="overflow:auto;margin-top:16px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.rows.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div>`:'<p style="color:var(--muted);margin-top:16px">아직 이 폼으로 접수된 응답이 없습니다.</p>'}
+  ${g&&V.old.length?`<details style="margin-top:18px"><summary style="cursor:pointer;color:var(--muted);font-size:13px">폼 구분 이전에 시트에 쌓인 응답 ${V.old.length}건 (어느 폼 응답인지 표시가 없는 줄)</summary><div style="overflow:auto;margin-top:8px"><table><tr>${V.head.map(h=>`<th>${esc(h)}</th>`).join('')}<th class="rdel"></th></tr>${V.old.map(x=>`<tr>${V.cols.map(i=>`<td>${esc(x.r[i]??'')}</td>`).join('')}<td class="rdel"><button class="ico" data-gdel="${x.i}" title="이 접수 내역 삭제">✕</button></td></tr>`).join('')}</table></div></details>`:''}`;
   $('#gsLoad').onclick=()=>loadSheetRows();
   {const u=$('#gsUpg');if(u)u.onclick=()=>upgradeInPlace(u)}
   // opening the tab is a click, so the sign-in window (first time per hour) may open here
