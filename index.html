@@ -665,14 +665,25 @@ function mobLay(q){
 }
 // runner copy of a page with its phone layout applied (_m: sizes are final, fitText leaves them alone)
 const mobCopy=q=>{const c=JSON.parse(JSON.stringify(q));laySet(c,mobLay(q));c.title=q.title;c._m=1;return c};   // plain title stays the PC one (sheet/answers)
-function mobIn(q){if(!q||mobQ)return;q._pc=layGet(q);laySet(q,mobLay(q));q._m0=JSON.stringify(layGet(q));mobQ=q}
+function mobIn(q){if(!q||mobQ)return;q._pc=layGet(q);laySet(q,mobLay(q));const L=layGet(q);q._m0=JSON.stringify(L);q._m0t=L;mobQ=q}
+// wording changed on 📱 goes to PC too (only sizes/positions are per device): keep the PC styling when the line has one style, else take the phone version with its sizes scaled back up
+function reword(pcHtml,text,moHtml){
+  if(!pcHtml)return '';
+  const t=document.createElement('template');t.innerHTML=pcHtml;
+  const w=document.createTreeWalker(t.content,NodeFilter.SHOW_TEXT),ns=[];let n;while((n=w.nextNode()))if(n.nodeValue.trim())ns.push(n);
+  if(ns.length==1){ns[0].nodeValue=text;return t.innerHTML}
+  return String(moHtml||'').replace(/font-size:\s*([\d.]+)px/g,(m,v)=>'font-size:'+Math.round(v*FIT_W/MOB_W)+'px');
+}
 function mobOut(){
   const q=mobQ;if(!q)return;mobQ=null;
-  const L=layGet(q),pc=q._pc;
+  const L=layGet(q),pc=q._pc,B=q._m0t||{b:{},t:{}};
+  if(L.tt!==B.tt){pc.th=reword(pc.th,L.tt,L.th);pc.tt=L.tt}
+  for(const id in L.b)if(pc.b[id]&&B.b[id]&&L.b[id].text!==B.b[id].text)pc.b[id]={text:L.b[id].text,html:reword(pc.b[id].html,L.b[id].text,L.b[id].html)};
+  for(const id in L.t)if(pc.t[id]&&B.t[id]&&L.t[id].text!==B.t[id].text)pc.t[id]={...pc.t[id],text:L.t[id].text,html:reword(pc.t[id].html,L.t[id].text,L.t[id].html)};
   // lines added while in 📱 mode have no PC version yet: they start out the same on PC
   const txt=(a,b)=>Object.fromEntries(Object.entries({...a,...b}).map(([k,v])=>[k,v.text]));
   if(JSON.stringify(L)!==q._m0)q.mo={...L,src:{tt:pc.tt,b:txt(L.b,pc.b),t:txt(L.t,pc.t)}};
-  laySet(q,pc);delete q._pc;delete q._m0;
+  laySet(q,pc);delete q._pc;delete q._m0;delete q._m0t;
 }
 const resKey=()=>'ff_res_'+form.id;
 const getRes=()=>{try{return JSON.parse(localStorage[resKey()]||'[]')}catch{return[]}};
