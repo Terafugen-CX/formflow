@@ -1731,7 +1731,7 @@ function doGet(e){
     return ContentService.createTextOutput(j||'null').setMimeType(ContentService.MimeType.JSON);
   }
   if(e&&e.parameter&&e.parameter.heads)return ContentService.createTextOutput(JSON.stringify(heads(ansSheet(SpreadsheetApp.openById('${id}'))))).setMimeType(ContentService.MimeType.JSON);
-  return ContentService.createTextOutput('FormFlow 연동 정상');
+  return ContentService.createTextOutput('FormFlow 연동 정상 v10');   // version: the app updates older scripts in place
 }
 function doPost(e){
   var d=JSON.parse(e.postData.contents);
@@ -2320,7 +2320,7 @@ async function findScriptPid(tok,dep){
 async function upgradeInPlace(btn){
   const dep=((form.webhook||'').match(/\/s\/([\w-]+)\/exec$/)||[])[1],sid=((form.sheetUrl||'').match(/\/spreadsheets\/d\/([\w-]+)/)||[])[1];
   if(!dep||!sid||!form.wkey){alert('Sheet 연결 창에서 연동을 먼저 확인해 주세요.');return}
-  const txt=btn.textContent;btn.disabled=true;btn.textContent='업데이트 중…';
+  btn=btn||{};const txt=btn.textContent;btn.disabled=true;btn.textContent='업데이트 중…';
   try{
     await loadGIS();
     const tok=await new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:savedCid()||form.gcid,scope:GSCOPE,
@@ -2333,8 +2333,8 @@ async function upgradeInPlace(btn){
     const ver=await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/versions`,'POST',{description:'FormFlow 응답 보기'});
     await gapi(tok,`https://script.googleapis.com/v1/projects/${pid}/deployments/${dep}`,'PUT',{deploymentConfig:{versionNumber:ver.versionNumber,manifestFileName:'appsscript',description:'FormFlow'}});
     form.scriptId=pid;form.sv=10;save();gsRows=null;
-    toast('연동 스크립트를 업데이트했습니다');renderResults();
-  }catch(e){alert('업데이트 실패: '+e.message);btn.disabled=false;btn.textContent=txt}
+    toast('연동 스크립트를 업데이트했습니다');if(view=='results')renderResults();return true;
+  }catch(e){alert('업데이트 실패: '+e.message);btn.disabled=false;btn.textContent=txt;return false}
 }
 function renderSheetResults(){
   const g=gsRows&&gsRows.fid==form.id?gsRows:null,V=g&&gsVis(g);
@@ -2486,6 +2486,15 @@ function linkDialog(url){
 $('#share').onclick=async()=>{
   if(form.loginRequired&&!form.gcid){alert('구글 로그인을 쓰려면 먼저 오른쪽 패널에 구글 클라이언트 ID를 입력해 주세요.');return}
   const m=mobQ;mobOut();
+  // the sheet script must be the current version (it moves answers onto the existing columns): update it in place first; the link stays
+  if(form.webhook&&form.sheetUrl&&form.wkey){
+    let v='';try{v=await (await fetch(form.webhook)).text()}catch{}
+    const n=+((v.match(/ v(\d+)/)||[])[1]||0);
+    if(v.includes('FormFlow')&&n<10){
+      if(!confirm('시트 연동 스크립트를 최신으로 바꿔야 질문이 기존 열에 맞게 기록됩니다.\n지금 업데이트할까요? (공유 링크·시트는 그대로, 구글 로그인 창이 한 번 뜹니다)')){if(m)mobIn(m);return}
+      if(!await upgradeInPlace(null)){if(m)mobIn(m);return}
+    }
+  }
   // match questions to the sheet's own column titles before the form is saved for respondents
   if(form.webhook&&form.sheetUrl){try{const h=await (await fetch(form.webhook+'?heads=1')).json();if(Array.isArray(h)){autoMapped=[];if(autoMapCols(h))alert('질문을 시트의 기존 열에 자동으로 연결했습니다:\n\n'+autoMapped.join('\n')+'\n\n틀린 연결은 Sheet 연결 창의 "열 연결"에서 고칠 수 있습니다.')}}catch{}}
   const {id,sheetUrl,sheetTab,wkey,sv,lock,...f0}=form,f=JSON.parse(JSON.stringify(f0)),base=location.href.split('#')[0],dep=(form.webhook||'').match(/\/s\/([\w-]+)\/exec$/);
