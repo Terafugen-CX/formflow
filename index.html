@@ -632,6 +632,15 @@ const pathOf=fid=>{const r=findForm(fid);if(!r)return'';const n=[];let c=r.folde
 form=(findForm(store.fid)||{}).form||allForms()[0];store.fid=form.id;
 // the page being edited in 📱 mode holds its phone layout while edited: store the PC one + q.mo instead
 const save=()=>{const m=mobQ;mobOut();try{localStorage.ff_store=JSON.stringify(store)}catch{}if(m)mobIn(m)};
+// another open FormFlow tab saved: take its data, so this tab never writes an older copy back over it later
+addEventListener('storage',e=>{
+  if(e.key!=='ff_store'||!e.newValue||shared)return;
+  let st;try{st=JSON.parse(e.newValue)}catch{return}
+  const fid=form&&form.id,s0=sel;mobQ=null;
+  store=st;walk(store.projects,f=>{f.folders=f.folders||[];f.forms=f.forms||[];f.forms.forEach(normalize)});
+  form=(findForm(fid)||{}).form||allForms()[0];store.fid=form.id;sel=Math.max(0,Math.min(s0,form.qs.length-1));
+  if($('#run').classList.contains('hide'))setView(view);
+});
 /* ---------- 📱 모바일 편집: a separate phone layout per page ----------
    q.mo holds the phone version of a page's layout: title/line html (font sizes), text and image box
    positions/sizes, list/card layout and card row breaks. Structure (lines, options, answers) stays shared.
@@ -2378,6 +2387,8 @@ async function openColSettings(btn){
   }finally{btn.disabled=false;btn.textContent=txt}
 }
 function renderSheetResults(){
+  if((form.sv||0)<14&&form.webhook&&!(renderSheetResults.chk||(renderSheetResults.chk={}))[form.id]){renderSheetResults.chk[form.id]=1;const fid=form.id;
+    fetch(form.webhook).then(r=>r.text()).then(v=>{const n=+((v.match(/ v(\d+)/)||[])[1]||0);if(n>=14&&form.id==fid&&(form.sv||0)<n){form.sv=n;save();if(view=='results')renderResults()}}).catch(()=>{})}
   const g=gsRows&&gsRows.fid==form.id?gsRows:null,V=g&&gsVis(g);
   $('#vResults').innerHTML=`<h2>${esc(form.title)} — 응답${V?' '+V.rows.length+'건':''}</h2>
   <p style="color:var(--muted);margin-top:0">연동된 구글 시트의 접수 내역입니다 (휴대폰·PC 모두, 최신순, 시트에서 숨긴 열 제외). 이 화면을 열어 두면 30초마다 자동으로 갱신됩니다.</p>
