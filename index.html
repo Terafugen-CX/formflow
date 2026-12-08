@@ -2184,6 +2184,7 @@ function show(i){
   setTimeout(()=>s&&s.querySelector('.ans')?.focus({preventScroll:true}),350);
 }
 function validate(i){
+  syncAns(i);
   const q=runQs[i],err=document.querySelector(`.slide[data-i="${i}"] .err`),v=ans[q.id];
   // 객관식/점수: text typed in the page's 주관식 box also counts as an answer
   const typed=(q.type=='mc'||q.type=='scale')&&(q.blocks||[]).some(b=>b.kind=='answer'&&String(ans[q.id+'#'+b.id]||'').trim());
@@ -2246,7 +2247,14 @@ function sheetCols(qs,raw){
 // [answer id, column title] for every column, 시간 first; the id is what the sheet tags each column with
 const sheetKeys=()=>[['at','시간'],...(form.loginRequired?[['email','이메일'],['name','이름']]:[]),...sheetCols(form.qs)];
 const sheetHead=()=>sheetKeys().map(c=>c[1]);
+// read every answer box of a page straight from the screen (a Korean IME can finish a word without an input event)
+function syncAns(i){
+  const q=runQs[i],sl=document.querySelector(`#run .slide[data-i="${i}"]`);if(!q||!sl)return;
+  const first=(q.blocks||[]).find(b=>b.kind=='answer'),own=q.type=='mc'||q.type=='scale';
+  sl.querySelectorAll('.ans').forEach(t=>{const bid=t.dataset.bid,k=own&&bid?q.id+'#'+bid:!bid||!first||first.id==bid?q.id:q.id+'#'+bid;if(t.value!==''||k in ans)ans[k]=t.value});
+}
 function submit(){
+  syncAns(cur);
   const a=Object.fromEntries(Object.entries(ans).filter(([,v])=>v!==''&&v!=null&&!(Array.isArray(v)&&!v.length)));
   const rec={at:new Date().toISOString(),a};
   if(!shared){const r=getRes();r.push(rec);try{localStorage[resKey()]=JSON.stringify(r)}catch{alert('저장 공간이 부족해 응답을 저장하지 못했습니다. 응답 탭에서 CSV로 내보낸 뒤 삭제해 주세요.')}}
