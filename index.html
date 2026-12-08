@@ -631,7 +631,22 @@ const allForms=()=>{const a=[];walk(store.projects,f=>a.push(...f.forms));return
 const pathOf=fid=>{const r=findForm(fid);if(!r)return'';const n=[];let c=r.folder;while(c){n.unshift(c.name);c=findFolder(c.id).p}return n.join(' / ')};
 form=(findForm(store.fid)||{}).form||allForms()[0];store.fid=form.id;
 // the page being edited in 📱 mode holds its phone layout while edited: store the PC one + q.mo instead
-const save=()=>{const m=mobQ;mobOut();try{localStorage.ff_store=JSON.stringify(store)}catch{}if(m)mobIn(m)};
+const save=()=>{const m=mobQ;mobOut();try{localStorage.ff_store=JSON.stringify(store)}catch{}autoPublish();if(m)mobIn(m)};
+// a form linked to a sheet is published to it by itself a few seconds after the last edit (what the share link opens),
+// so the link always shows the latest form without pressing 공유 링크 복사. Only the form is sent: no new sheet columns
+// are made while editing (those come with the column settings / share).
+const pubT={},pubLast={};   // per form
+function autoPublish(){
+  if(shared||!form||!form.webhook||!form.wkey||!form.sheetUrl)return;
+  const {id,sheetUrl,sheetTab,wkey,sv,lock,...f0}=form,j=JSON.stringify(f0),hook=form.webhook,fid=form.id;
+  if(pubLast[fid]===j)return;
+  clearTimeout(pubT[fid]);pubT[fid]=setTimeout(async()=>{
+    try{
+      await fetch(hook,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({saveForm:1,key:wkey,form:await slimImages(JSON.parse(j))})});
+      pubLast[fid]=j;const b=$('#share');if(b)b.title='시트에 자동 저장됨 '+new Date().toLocaleTimeString();
+    }catch{}
+  },4000);
+}
 // another open FormFlow tab saved: take its data, so this tab never writes an older copy back over it later
 addEventListener('storage',e=>{
   if(e.key!=='ff_store'||!e.newValue||shared)return;
@@ -2175,6 +2190,11 @@ function validate(i){
   const sl=document.querySelector(`#run .slide[data-i="${i}"]`);   // required checkbox lines must be ticked
   if(sl&&sl.querySelector('.chk input[data-req]:not(:checked)')){err.textContent='필수 체크 항목을 선택해 주세요';return false}
   if(NOQ.includes(q.type))return true;
+  // 필수 page with several answer boxes: every box must be filled, not just the first
+  if(q.required&&q.type=='text'){
+    const bx=(q.blocks||[]).filter(b=>b.kind=='answer'),miss=bx.findIndex((b,j)=>!String(ans[j?q.id+'#'+b.id:q.id]??'').trim());
+    if(miss>=0){err.textContent=bx.length>1?'모든 칸을 입력해 주세요':'이 질문은 필수입니다';const t=sl&&sl.querySelector('textarea.ans[data-bid="'+bx[miss].id+'"]');if(t)t.focus();return false}
+  }
   if(empty){if(q.required&&!(q.type=='text'&&!q.blocks.some(b=>b.kind=='answer'))){err.textContent='이 질문은 필수입니다';return false}return true}  if(q.type=='email'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)){err.textContent='올바른 이메일을 입력하세요';return false}
   return true;
 }
